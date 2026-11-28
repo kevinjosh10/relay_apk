@@ -17,6 +17,7 @@ Honest constraints on what Relay can do, and why. Kept current as phases land.
 
 - Reasoning is cloud-only by owner decision (ADR-0009): offline, Relay runs commands from its local parser and catalog but cannot answer open-ended questions.
 - Cloud speech (OpenAI-compatible, Sarvam) is sent per utterance, after the Windows recognizer finds where speech starts and ends. If Windows hears nothing, nothing is sent; very quiet or very short speech (< 400 ms) is not transcribed.
+- A cloud transcript has no confidence score. It is trusted only when the Windows recognizer heard the same words; otherwise Relay reads the request back ("I heard … Is that right?") before any step that changes something. Expect more read-backs for accents or languages SAPI en-US handles poorly.
 - Cloud voice adds the provider's synthesis time before Relay speaks (about 3.7 s through the owner's gateway); there is no streaming playback yet.
 - Sarvam speech and chat are written to the official API reference but not yet run with a real Sarvam key. OpenAI paths were run through the owner's OpenAI-compatible gateway, not api.openai.com directly.
 - Windows app cannot be built locally until the .NET SDK is installed; macOS app cannot be built locally at all (CI only).

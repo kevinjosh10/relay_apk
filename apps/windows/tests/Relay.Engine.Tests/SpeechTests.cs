@@ -191,6 +191,21 @@ public sealed class SpeechServiceContractTests : IDisposable
     }
 }
 
+public sealed class CloudTranscriptTrustTests
+{
+    [Theory]
+    [InlineData("Open the calculator.", "open the calculator", 1f)]
+    [InlineData("Close Word, please!", "close word please", 1f)]
+    [InlineData("close word", "close chrome", 0f)] // recognizers disagree: read back before acting
+    [InlineData("delete everything", "", 0f)]       // Windows rejected the utterance
+    public void Cloud_transcripts_are_trusted_only_when_windows_agrees(string cloud, string windows, float expected) =>
+        Assert.Equal(expected, Relay.Engine.Hosting.RelayHost.CloudConfidence(cloud, new HeardUtterance(windows, 0.9f)));
+
+    [Fact]
+    public void Untrusted_cloud_transcripts_fall_below_the_mis_hearing_threshold() =>
+        Assert.True(Relay.Engine.Hosting.RelayHost.CloudConfidence("a", new HeardUtterance("b", 1f)) < Assistant.TrustedConfidence);
+}
+
 /// <summary>Real Windows speech on this machine: recognizer audio capture and interruptible playback.</summary>
 public sealed class SpeechAudioTests
 {

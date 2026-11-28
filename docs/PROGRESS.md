@@ -142,3 +142,4 @@ Append-only. Each entry states what was done, the evidence, and what is still un
 - Sarvam (speech and chat) not yet run with a real Sarvam key; api.openai.com not run directly (only via the gateway). Needs the owner's keys: `relay key set sarvam`, `relay key set openai`.
 - Spoken input from a real microphone with cloud STT still needs the owner at the microphone.
 - Local Whisper small / Piper not added yet (allowed by ADR-0009; model downloads need owner approval).
+- Follow-up (background security review): cloud transcripts no longer bypass the mis-hearing guard. Confidence is 1 only when the Windows recognizer heard the same words (case/punctuation ignored), else 0, so consequential steps get a read-back first. 37 .NET tests pass.

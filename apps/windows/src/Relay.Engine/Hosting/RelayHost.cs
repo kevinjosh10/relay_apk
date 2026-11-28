@@ -328,10 +328,12 @@ public sealed class RelayHost : IDisposable
                 }
                 if (r.Ok)
                 {
-                    // A cloud transcript is final but has no confidence score; empty means noise.
+                    // Empty means noise. A cloud transcript carries no confidence score, so it is
+                    // trusted only when the Windows recognizer independently heard the same words;
+                    // otherwise anything that would change something is read back first.
                     if (!string.IsNullOrWhiteSpace(r.Text) && _listening)
                     {
-                        Submit(r.Text, 1f, fromVoice: true);
+                        Submit(r.Text, CloudConfidence(r.Text, heard), fromVoice: true);
                     }
                     continue;
                 }
@@ -348,6 +350,18 @@ public sealed class RelayHost : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Confidence for a cloud transcript: 1 when the Windows recognizer heard the same words
+    /// (ignoring case and punctuation), 0 otherwise, which makes the mis-hearing guard read the
+    /// request back before any step that changes something.
+    /// </summary>
+    internal static float CloudConfidence(string cloudText, HeardUtterance windows) =>
+        windows.Text.Length > 0 && Normalize(cloudText) == Normalize(windows.Text) ? 1f : 0f;
+
+    private static string Normalize(string text) =>
+        string.Join(' ', new string(text.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
     private void CancelCurrent()
     {
