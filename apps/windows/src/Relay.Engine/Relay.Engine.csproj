@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Relay.Engine</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Speech" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <!-- GHSA-2m69-gcr7-jv3q: SQLitePCLRaw.lib.e_sqlite3 <= 2.1.11 bundles a vulnerable SQLite. Pin a patched build. -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
+    <PackageReference Include="System.Windows.Extensions" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Relay.Engine.Tests" />
+  </ItemGroup>
+
+  <!-- Build the shared Rust core and ship relay_core.dll next to every app that references this engine. -->
+  <Target Name="BuildRelayCore" BeforeTargets="BeforeBuild" Condition="'$(SkipRelayCore)' != 'true'">
+    <Exec Command="cargo build -p relay-ffi --release" WorkingDirectory="$(RelayCoreDir)" />
+  </Target>
+
+  <ItemGroup>
+    <None Include="$(RelayCoreDir)\target\release\relay_core.dll" Link="relay_core.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+</Project>

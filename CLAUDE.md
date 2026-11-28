@@ -48,6 +48,16 @@ uv run --no-project python -P scripts/brand/build_logo_assets.py    # mark deriv
 uv run --no-project python -P scripts/brand/build_wordmark.py       # "relay" wordmark outlines
 ```
 
+```
+cargo test --workspace --manifest-path core/Cargo.toml                    # Rust core (49 tests)
+cargo clippy --workspace --all-targets --manifest-path core/Cargo.toml -- -D warnings
+dotnet build apps/windows/Relay.Windows.slnx                               # also builds relay_core.dll
+dotnet test  apps/windows/Relay.Windows.slnx                               # 21 tests
+apps/windows/src/Relay.Cli/bin/Debug/net10.0-windows/win-x64/relay.exe doctor
+```
+
+Note: `dotnet test` may not refresh `relay.exe`'s copy of the engine — run `dotnet build` on the solution before using the CLI.
+
 Design preview: `.claude/launch.json` → `design-preview` serves `design/` on 127.0.0.1:8765; open `/preview/index.html`.
 
 ## Design rules (owner)
@@ -57,7 +67,7 @@ Follow `docs/DESIGN_SYSTEM.md` and the owner's references; never invent a visual
 ## Dev-machine quirks (details in docs/ENVIRONMENT.md)
 
 - Windows 11 host. `JAVA_HOME` points at JDK 25; JDK 17 is also installed. Pin JVM toolchains in build files instead of relying on `JAVA_HOME`.
-- No .NET SDK installed → the Windows app builds only in CI until the owner approves installing the .NET 10 SDK.
+- .NET SDK 10.0.404 installed (2026-11-28).
 - No Mac → the macOS app builds only on the CI macOS runner. Never claim a macOS build without a CI log.
 - `D:` (repo drive) has ~16 GB free. Keep model files and large caches in default user cache dirs on `C:`; never commit models.
 - `gh` is not installed; `git push` authenticates through Git Credential Manager. Set `GCM_INTERACTIVE=never` and `GIT_TERMINAL_PROMPT=0` in scripts so a login prompt cannot hang them.

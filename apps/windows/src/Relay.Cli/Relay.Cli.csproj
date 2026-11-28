@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Relay.Cli</RootNamespace>
+    <AssemblyName>relay</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Relay.Engine\Relay.Engine.csproj" />
+  </ItemGroup>
+
+</Project>

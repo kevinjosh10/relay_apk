@@ -151,7 +151,8 @@ pub fn step(session: Session, event: &Event) -> Result<Session, TransitionError>
         (S::Observing, E::ObservationReady) => session.to(S::Planning),
         (S::Understanding | S::Planning, E::NeedClarification) => session.to(S::Clarifying),
         (S::Clarifying, E::ClarificationAnswered) => session.to(S::Understanding),
-        (S::Understanding | S::Planning, E::PlanReady { needs_confirmation }) => {
+        // From Verifying: the next step of a multi-step plan.
+        (S::Understanding | S::Planning | S::Verifying, E::PlanReady { needs_confirmation }) => {
             session.to(if *needs_confirmation { S::AwaitingAuthorization } else { S::Executing })
         }
         (S::Understanding | S::Planning, E::Respond) => session.to(S::Speaking),
@@ -210,6 +211,25 @@ mod tests {
         assert_eq!(s.state, State::AwaitingAuthorization);
         assert_eq!(step(s, &Event::Declined).map(|s| s.state), Ok(State::Speaking));
         assert_eq!(step(s, &Event::Confirmed).map(|s| s.state), Ok(State::Executing));
+    }
+
+    #[test]
+    fn multi_step_plan_loops_through_execution() {
+        let s = run(
+            Session::default(),
+            &[
+                Event::Activate { always_on: false },
+                Event::SpeechEnded,
+                Event::TranscriptFinal,
+                Event::PlanReady { needs_confirmation: false },
+                Event::Dispatched,
+                Event::PlanReady { needs_confirmation: true },
+                Event::Confirmed,
+                Event::Dispatched,
+                Event::Verified,
+            ],
+        );
+        assert_eq!(s.state, State::Speaking);
     }
 
     #[test]

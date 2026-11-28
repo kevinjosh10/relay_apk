@@ -55,3 +55,31 @@ Append-only. Each entry states what was done, the evidence, and what is still un
 - Kotlin output compiles only in Phase 1c; XAML and Swift outputs only in Phase 1d CI.
 - Indic shaping quality on each platform; macOS font fallback.
 - macOS default activation shortcut not chosen (Ctrl+Option+Space collides with VoiceOver).
+
+---
+
+## 2026-11-28 — Engine first (owner: "start backend, figure out front end later; don't compromise UX")
+
+**Done**
+
+- .NET 10 SDK 10.0.404 installed (owner approved).
+- `relay-core` Rust workspace (`core/`): intent parsing, policy, 15-state voice machine (now with multi-step loops), C ABI. Hardened after an automated security review: spoken names containing paths, flags or shell syntax are refused; strict hostname check for URLs.
+- Windows engine (`apps/windows`): P/Invoke to `relay_core.dll`; Ctrl+Alt+Space global hotkey on its own message loop; in-memory earcons; offline SAPI speech recognition (dictation + a command grammar built from installed app names) and synthesis; app launch only via the shell AppsFolder list; window focus/close with verification; Unicode typing guarded by a foreground re-check; volume through the Core Audio API with read-back; media keys; SQLite history; API keys in Windows Credential Manager; the conversation loop (read back low-confidence commands, confirm consequential steps, "did you mean", stop on failure, short spoken summaries).
+- `relay` CLI host: `listen`, `say`, `plan`, `history`, `apps`, `key`, `doctor`.
+
+**Evidence**
+
+- Rust: 49 tests pass; `cargo clippy --workspace --all-targets -D warnings` clean.
+- .NET: build 0 warnings / 0 errors (warnings as errors); 21 xUnit tests pass (interop round trip, policy across the boundary, history store, yes/no parsing incl. invisible characters, earcon WAV, credential-id validation).
+- NuGet audit blocked `SQLitePCLRaw.lib.e_sqlite3 2.1.11` (GHSA-2m69-gcr7-jv3q, high); pinned the patched 2.1.14 with `Microsoft.Data.Sqlite 10.0.15`.
+- `relay doctor` on the dev machine: all 7 checks pass (core ABI 1; recognizer en-US MS-1033-80-DESK; 5 voices; 218 installed apps; Ctrl+Alt+Space free; audio readable; history DB).
+- Real runs on the dev machine: "open notepad and type Hello from Relay" → Notepad window observed (3.2 s), text sent (unverified by design); "open notpad" → Notepad (fuzzy match); "what time is it" → spoken; "fly me to the moon" → refused as not understood; "close notepad" → confirmation asked, "no" → cancelled; "volume up"/"volume down" → read back 0.32 → 0.42 → 0.32 (46 ms / 27 ms). History shows each with its observed outcome.
+- Bug found and fixed in the run: piped answers from PowerShell 5.1 carry a byte-order mark, so "no" was not recognized (it failed safe — nothing was closed).
+
+**Unverified / known gaps**
+
+- `relay listen` with a real voice: hotkey registration verified, but no spoken session has been run yet (needs the owner at the microphone). Earcon latency is printed on each activation but not yet measured.
+- Windows 11 Notepad reopens saved tabs, so "open notepad and type …" typed into the restored `README.md` tab rather than a new document. "Type after open" should target a new blank document.
+- Typed text is not read back (needs UI Automation, Phase 4). Media keys cannot be verified.
+- Questions need a reasoning provider (none configured). Recognition is English only (SAPI en-US); Indian languages need Whisper/Sherpa-ONNX models (download needs owner approval).
+- No desktop UI, tray icon or installer yet.

@@ -4,12 +4,12 @@ Per-platform status of every feature in `PRODUCT_SPEC.md` §3. A feature moves t
 
 **Legend** — `—` not started · `design` specified, no code · `wip` code in progress · `impl` implemented, not yet verified · `fixture` verified by fixture/unit tests · `emulator` verified on emulator/VM · `device` verified on physical hardware · `done` all completion criteria met · `blocked` (see notes) · `n/a` not applicable on that platform.
 
-Last updated: 2026-11-28 (Phase 0).
+Last updated: 2026-11-28 (engine-first: Rust core + Windows engine).
 
 | # | Feature | Phase | Android | Windows | macOS | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Intent Engine | 6 | — | — | — | shared core (Rust) + reasoning provider |
-| 2 | Universal App Control | 6 | — | — | — | Android: AccessibilityService policy constraints |
+| 1 | Intent Engine | 6 | — | wip | — | local commands parsed offline in relay-core; no reasoning provider yet |
+| 2 | Universal App Control | 6 | — | wip | — | open/switch/close/type via `relay` CLI on dev machine |
 | 3 | Smart Accessibility Mode | 4–6 | — | — | — | |
 | 4 | Live Screen Intelligence | 4 | — | — | — | |
 | 5 | Cross-App Orchestration | 6 | — | — | — | |
@@ -23,11 +23,11 @@ Last updated: 2026-11-28 (Phase 0).
 | 13 | Proactive Assistance | 9 | — | — | — | |
 | 14 | Community Skill Network | 11 | — | — | — | needs optional backend |
 | 15 | Real-World Vision | 4 | — | — | — | desktop: webcam where present |
-| 16 | Offline Intelligence | 3, 8 | — | — | — | |
+| 16 | Offline Intelligence | 3, 8 | — | wip | — | offline SAPI speech + local commands work with no key |
 | 17 | Natural Multilingual Voice | 3 | — | — | — | see LANGUAGE_MATRIX.md |
 | 18 | Human Handoff | 11 | — | — | — | |
-| 19 | Verified Execution | 6 | — | — | — | |
-| 20 | Personal Autonomy Levels | 6 | — | — | — | onboarding choice lands in Phase 1c; enforcement in Phase 6 |
+| 19 | Verified Execution | 6 | — | wip | — | window/foreground/volume read back; typing and media unverified |
+| 20 | Personal Autonomy Levels | 6 | — | wip | — | policy enforced in relay-core (Assist default); no UI to change it yet |
 | 21 | Delta Engine | 5 | — | — | — | shared core (Rust) |
 | 22 | Personal Digital Twin | 9 | — | — | — | |
 | 23 | Digital Guardian | 9 | — | — | — | |
@@ -36,7 +36,7 @@ Last updated: 2026-11-28 (Phase 0).
 | 26 | Continuous Task Recovery | 6 | — | — | — | |
 | 27 | Accessible Authentication | 10 | — | — | — | |
 | 28 | Personalized Voice Interaction | 3, 11 | — | — | — | |
-| 29 | Explainable Action History | 6 | — | — | — | |
+| 29 | Explainable Action History | 6 | — | wip | — | SQLite history with observed outcomes; `relay history` |
 | 30 | Contextual Information Retrieval | 9 | — | — | — | |
 | 31 | Relay Device Mesh | 7 | — | — | — | optional add-on (ADR-0002) |
 | 32 | Encrypted cross-device memory sync | 7, 9 | — | — | — | optional |
@@ -53,8 +53,8 @@ Last updated: 2026-11-28 (Phase 0).
 
 | Item | Phase | Android | Windows | macOS | Shared |
 |---|---|---|---|---|---|
-| Design tokens + brand assets | 1a | — | — | — | — |
-| Contracts (`relay.v1`) | 1b | — | — | — | — |
-| `relay-core` + C ABI | 1b | — | — | — | — |
+| Design tokens + brand assets | 1a | — | — | — | fixture (26 contrast checks) |
+| Contracts (`relay.v1`) | 1b | — | — | — | partial: Rust/C# action, decision and voice types; JSON Schemas not written yet |
+| `relay-core` + C ABI | 1b | — | wip | — | fixture (49 Rust tests) |
 | App foundation (theme, onboarding, persistence) | 1c/1d | — | — | — | n/a |
 | CI build pipeline | 1d | — | — | — | — |
