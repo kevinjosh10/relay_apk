@@ -1,0 +1,92 @@
+# ---- OS / editors ----
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+!.idea/codeStyles/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.iml
+
+# ---- Secrets: never commit ----
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+*.p12
+*.pfx
+*.pem
+*.mobileprovision
+*.provisionprofile
+google-services.json
+GoogleService-Info.plist
+local.properties
+
+# ---- Models and large binaries (fetched by checksum-verified manifests) ----
+*.gguf
+*.ggml
+*.onnx
+*.tflite
+*.pt
+*.safetensors
+models/
+!**/models/README.md
+!**/models/manifest*.json
+
+# ---- Android / Gradle ----
+.gradle/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+output-metadata.json
+
+# ---- Rust ----
+target/
+**/*.rs.bk
+
+# ---- .NET / Windows ----
+bin/
+obj/
+*.user
+*.suo
+.vs/
+AppPackages/
+BundleArtifacts/
+*.msix
+*.msixbundle
+*.appx
+
+# ---- Xcode / macOS ----
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.dmg
+build-macos/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# ---- Node ----
+node_modules/
+
+# ---- Logs / scratch ----
+*.log
+*.tmp
+tests/acceptance/runs/**/recordings/
