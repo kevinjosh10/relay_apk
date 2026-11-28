@@ -1,11 +1,11 @@
 """Build the lowercase "relay" wordmark as pure vector outlines.
 
-Owner reference (2026-11-28): heavy geometric lowercase, single-storey "a", straight-tailed "y".
-Closest openly licensed match after side-by-side comparison (Outfit, Urbanist, Lexend,
-Plus Jakarta Sans, Manrope): Lexend. Glyphs are instanced at WEIGHT and converted to paths,
+Owner reference (2026-11-28, final): heavy lowercase grotesk, double-storey "a", straight-cut "y".
+(Superseded: Lexend 700 from an earlier reference.) Owner-confirmed 2026-11-28 after side-by-side comparison against their final reference:
+Albert Sans 800 (double-storey a, straight y). Glyphs are instanced at WEIGHT and converted to paths,
 so apps never need the font to show the wordmark.
 
-Input : design/brand/fonts/lexend/Lexend-Variable.ttf (OFL 1.1)
+Input : design/brand/fonts/albert-sans/AlbertSans-Variable.ttf (OFL 1.1)
 Output: design/brand/wordmark/relay-wordmark.svg   (fill = currentColor)
         design/brand/wordmark/relay-wordmark.pathdata.txt  (for Android VectorDrawable / XAML Path / SwiftUI Shape)
 
@@ -23,10 +23,10 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-FONT = ROOT / "design/brand/fonts/lexend/Lexend-Variable.ttf"
+FONT = ROOT / "design/brand/fonts/albert-sans/AlbertSans-Variable.ttf"
 OUT = ROOT / "design/brand/wordmark"
 TEXT = "relay"
-WEIGHT = 700
+WEIGHT = 800
 TRACKING = 0  # font units added between letters
 
 
@@ -56,7 +56,7 @@ def main() -> None:
     (OUT / "relay-wordmark.pathdata.txt").write_text(d + "\n", encoding="utf-8")
     (OUT / "relay-wordmark.svg").write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" aria-label="relay">\n'
-        f"  <!-- Lexend wght {WEIGHT}, outlined by scripts/brand/build_wordmark.py. Lexend: SIL OFL 1.1. -->\n"
+        f"  <!-- Albert Sans wght {WEIGHT}, outlined by scripts/brand/build_wordmark.py. Albert Sans: SIL OFL 1.1. -->\n"
         f'  <path fill="currentColor" d="{d}"/>\n</svg>\n',
         encoding="utf-8",
     )

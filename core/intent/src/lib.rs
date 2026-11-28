@@ -10,8 +10,10 @@ mod model;
 mod parse;
 mod resolve;
 mod text;
+mod validate;
 
 pub use catalog::{Site, SITES};
 pub use model::{Action, MediaCommand, Plan, VolumeChange};
 pub use parse::parse;
 pub use resolve::{resolve_name, NameMatch};
+pub use validate::validate;

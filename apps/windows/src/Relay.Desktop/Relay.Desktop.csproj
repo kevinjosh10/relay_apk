@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Relay</AssemblyName>
+    <RootNamespace>Relay.Desktop</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- WFO0003 targets WinForms apps; this is a WPF app (Forms only supplies the tray icon) and WPF
+         takes per-monitor-v2 DPI awareness from app.manifest. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <ApplicationIcon>$(MSBuildThisFileDirectory)..\..\..\..\design\brand\logo\derived\relay.ico</ApplicationIcon>
+    <BrandDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\..\design\brand'))</BrandDir>
+  </PropertyGroup>
+
+  <!-- WPF and Windows Forms both define Application, Color, etc.; only the tray icon uses Forms, fully qualified. -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Relay.Engine\Relay.Engine.csproj" />
+  </ItemGroup>
+
+  <!-- Brand assets. General Sans is fetched by scripts/brand/fetch_fonts.py (its licence allows embedding
+       in apps but not committing it); without it the app falls back to Segoe UI Variable. -->
+  <ItemGroup>
+    <Resource Include="$(BrandDir)\fonts\general-sans\GeneralSans-*.otf" Link="Fonts\%(Filename)%(Extension)" />
+    <Resource Include="$(BrandDir)\fonts\dm-mono\DMMono-Regular.ttf" Link="Fonts\DMMono-Regular.ttf" />
+    <Resource Include="$(BrandDir)\fonts\dm-mono\DMMono-Medium.ttf" Link="Fonts\DMMono-Medium.ttf" />
+    <None Include="$(BrandDir)\wordmark\relay-wordmark.pathdata.txt" Link="Assets\relay-wordmark.pathdata.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(BrandDir)\logo\derived\relay-mark.pathdata.txt" Link="Assets\relay-mark.pathdata.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(BrandDir)\logo\derived\relay.ico" Link="Assets\relay.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

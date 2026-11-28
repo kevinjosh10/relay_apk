@@ -37,12 +37,17 @@ public sealed class SpeechInput : IDisposable
         }
         _engine.SetInputToDefaultAudioDevice();
         _engine.SpeechDetected += (_, _) => SpeechStarted?.Invoke();
+        // Real microphone level (0–100 from the recognizer), for level meters. Never synthesized.
+        _engine.AudioLevelUpdated += (_, e) => { if (!_muted) AudioLevel?.Invoke(e.AudioLevel / 100f); };
         _engine.SpeechRecognized += OnRecognized;
         _engine.SpeechRecognitionRejected += (_, _) => Unclear?.Invoke();
     }
 
     /// <summary>The user started talking (for barge-in and the "listening" indicator).</summary>
     public event Action? SpeechStarted;
+
+    /// <summary>Microphone input level, 0–1, while listening.</summary>
+    public event Action<float>? AudioLevel;
 
     /// <summary>Speech was heard but nothing could be recognized.</summary>
     public event Action? Unclear;

@@ -1,0 +1,167 @@
+<Window x:Class="Relay.Desktop.Workspace.WorkspaceWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Relay" Width="1120" Height="740" MinWidth="760" MinHeight="520"
+        Background="{StaticResource Background}" Foreground="{StaticResource Ink}"
+        FontFamily="{StaticResource Sans}" FontSize="15" UseLayoutRounding="True"
+        WindowStartupLocation="CenterScreen">
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="320" />
+      <ColumnDefinition Width="1" />
+      <ColumnDefinition Width="*" />
+    </Grid.ColumnDefinitions>
+
+    <!-- Rail: identity and the one number that matters. -->
+    <DockPanel Margin="32,30,28,28">
+      <Path x:Name="Wordmark" DockPanel.Dock="Top" Height="28" Stretch="Uniform" HorizontalAlignment="Left"
+            Fill="{StaticResource Ink}" AutomationProperties.Name="relay" />
+      <StackPanel DockPanel.Dock="Top" Margin="0,40,0,0">
+        <TextBlock Style="{StaticResource Label}" Text="VERIFIED ACTIONS" />
+        <TextBlock x:Name="Count" FontSize="112" FontWeight="Light" Margin="-6,0,0,0" LineHeight="104"
+                   LineStackingStrategy="BlockLineHeight" Typography.NumeralAlignment="Tabular"
+                   AutomationProperties.Name="Verified actions" />
+      </StackPanel>
+      <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource Divider}" Margin="0,18,0,14" />
+      <Grid DockPanel.Dock="Top">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="110" />
+          <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="26" /><RowDefinition Height="26" /><RowDefinition Height="26" /><RowDefinition Height="26" />
+        </Grid.RowDefinitions>
+        <TextBlock Style="{StaticResource Label}" Text="LISTENING" />
+        <TextBlock x:Name="FactListening" Grid.Column="1" Style="{StaticResource Label}" Foreground="{StaticResource Ink}" />
+        <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="SHORTCUT" />
+        <TextBlock x:Name="FactShortcut" Grid.Row="1" Grid.Column="1" Style="{StaticResource Label}" Foreground="{StaticResource Ink}" />
+        <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="SPEECH" />
+        <TextBlock x:Name="FactSpeech" Grid.Row="2" Grid.Column="1" Style="{StaticResource Label}" Foreground="{StaticResource Ink}" />
+        <TextBlock Grid.Row="3" Style="{StaticResource Label}" Text="QUESTIONS" />
+        <TextBlock x:Name="FactQuestions" Grid.Row="3" Grid.Column="1" Style="{StaticResource Label}" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" />
+      </Grid>
+      <Button x:Name="ListenButton" DockPanel.Dock="Bottom" Style="{StaticResource FilledPill}" HorizontalAlignment="Stretch"
+              MinHeight="48" Click="OnListenClick" AutomationProperties.AutomationId="ListenButton" />
+      <Border />
+    </DockPanel>
+
+    <Border Grid.Column="1" Background="{StaticResource Divider}" />
+
+    <DockPanel Grid.Column="2" Margin="36,26,36,26">
+      <!-- Tabs -->
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,26">
+        <RadioButton x:Name="TabHistory" Content="History" Style="{StaticResource Chip}" GroupName="Tabs" IsChecked="True"
+                     Checked="OnTab" AutomationProperties.AutomationId="TabHistory" />
+        <RadioButton x:Name="TabApi" Content="API setup" Style="{StaticResource Chip}" GroupName="Tabs"
+                     Checked="OnTab" AutomationProperties.AutomationId="TabApi" />
+      </StackPanel>
+
+      <!-- Type a command instead of speaking (keyboard users, noisy rooms). -->
+      <Grid DockPanel.Dock="Bottom" Margin="0,18,0,0">
+        <TextBox x:Name="CommandBox" KeyDown="OnCommandKey" AutomationProperties.Name="Type a command, then press Enter"
+                 AutomationProperties.AutomationId="CommandBox" />
+        <TextBlock x:Name="CommandHint" Text="Type a command, or press Ctrl+Alt+Space and speak" IsHitTestVisible="False"
+                   Foreground="{StaticResource InkTertiary}" Margin="13,0,0,0" VerticalAlignment="Center" />
+      </Grid>
+
+      <Grid>
+        <!-- History -->
+        <Grid x:Name="HistoryPanel">
+          <StackPanel x:Name="HistoryEmpty" VerticalAlignment="Top">
+            <TextBlock Text="Nothing done yet." FontSize="40" FontWeight="Regular" Margin="-2,0,0,6" />
+            <TextBlock Text="Everything Relay does appears here, newest first, with whether it was confirmed to work."
+                       Foreground="{StaticResource InkSecondary}" TextWrapping="Wrap" MaxWidth="520" HorizontalAlignment="Left" />
+          </StackPanel>
+          <ScrollViewer x:Name="HistoryScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+            <ItemsControl x:Name="HistoryList" AutomationProperties.Name="History" />
+          </ScrollViewer>
+        </Grid>
+
+        <!-- API setup -->
+        <ScrollViewer x:Name="ApiPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+          <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Text="API setup" FontSize="40" Margin="-2,0,0,22" />
+
+            <Border Height="1" Background="{StaticResource Divider}" />
+            <Grid Margin="0,16">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource Label}" Text="NO - 01" Margin="0,8,0,0" />
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="Speech to text" FontSize="26" />
+                <TextBlock x:Name="SttStatus" Style="{StaticResource Label}" Margin="0,4,0,0" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+            <Border Height="1" Background="{StaticResource Divider}" />
+            <Grid Margin="0,16">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource Label}" Text="NO - 02" Margin="0,8,0,0" />
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="Text to speech" FontSize="26" />
+                <TextBlock x:Name="TtsStatus" Style="{StaticResource Label}" Margin="0,4,0,0" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+            <Border Height="1" Background="{StaticResource Divider}" />
+            <Grid Margin="0,16">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource Label}" Text="NO - 03" Margin="0,8,0,0" />
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="Answering questions" FontSize="26" />
+                <TextBlock x:Name="ReasoningStatus" Style="{StaticResource Label}" Margin="0,4,0,16" TextWrapping="Wrap" />
+
+                <TextBlock Style="{StaticResource Label}" Text="PROVIDER" Margin="0,0,0,8" />
+                <WrapPanel x:Name="ProviderChips" Margin="0,0,0,12" AutomationProperties.Name="Provider" />
+
+                <StackPanel x:Name="CustomUrlRow" Visibility="Collapsed" Margin="0,0,0,12">
+                  <TextBlock Style="{StaticResource Label}" Text="ADDRESS" Margin="0,0,0,8" />
+                  <TextBox x:Name="CustomUrl" AutomationProperties.Name="Custom provider address, starting with https" />
+                </StackPanel>
+
+                <StackPanel x:Name="KeyRow" Margin="0,0,0,12">
+                  <TextBlock x:Name="KeyLabel" Style="{StaticResource Label}" Text="API KEY" Margin="0,0,0,8" />
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <PasswordBox x:Name="KeyBox" AutomationProperties.Name="API key" AutomationProperties.AutomationId="KeyBox" />
+                    <Button Grid.Column="1" Content="Save key" Style="{StaticResource Pill}" Margin="8,0,0,0" Click="OnSaveKey"
+                            AutomationProperties.AutomationId="SaveKey" />
+                    <Button x:Name="RemoveKeyButton" Grid.Column="2" Content="Remove" Style="{StaticResource Pill}" Margin="8,0,0,0"
+                            Click="OnRemoveKey" AutomationProperties.AutomationId="RemoveKey" />
+                  </Grid>
+                  <TextBlock x:Name="KeyState" Style="{StaticResource Label}" Margin="0,8,0,0" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
+                  <CheckBox x:Name="AllowCloud" VerticalAlignment="Center" Foreground="{StaticResource Ink}" Checked="OnCloudChanged"
+                            Unchecked="OnCloudChanged" AutomationProperties.AutomationId="AllowCloud"
+                            Content="Allow cloud providers (sends your questions to the provider you choose)" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                  <Button x:Name="TestButton" Content="Test connection" Style="{StaticResource FilledPill}" Click="OnTest"
+                          AutomationProperties.AutomationId="TestConnection" />
+                </StackPanel>
+                <TextBlock x:Name="TestResult" TextWrapping="Wrap" Foreground="{StaticResource InkSecondary}" Margin="0,0,0,10" />
+
+                <StackPanel x:Name="ModelRow" Visibility="Collapsed">
+                  <TextBlock Style="{StaticResource Label}" Text="MODEL" Margin="0,0,0,8" />
+                  <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                    <WrapPanel x:Name="ModelChips" AutomationProperties.Name="Model" />
+                  </ScrollViewer>
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+            <Border Height="1" Background="{StaticResource Divider}" />
+            <Grid Margin="0,16">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <TextBlock Style="{StaticResource Label}" Text="NO - 04" Margin="0,8,0,0" />
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="Vision" FontSize="26" />
+                <TextBlock Style="{StaticResource Label}" Margin="0,4,0,0" Text="NOT AVAILABLE YET · COMES WITH SCREEN UNDERSTANDING" />
+              </StackPanel>
+            </Grid>
+            <Border Height="1" Background="{StaticResource Divider}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </DockPanel>
+  </Grid>
+</Window>

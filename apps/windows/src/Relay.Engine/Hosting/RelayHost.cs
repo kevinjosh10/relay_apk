@@ -47,6 +47,12 @@ public sealed class RelayHost : IDisposable
     public event Action<StepReport>? StepRecorded;
     /// <summary>Short status lines for logs.</summary>
     public event Action<string>? Log;
+    /// <summary>Real microphone level 0–1 while listening.</summary>
+    public event Action<float>? AudioLevel;
+    /// <summary>A step started: zero-based index, total, description.</summary>
+    public event Action<int, int, string>? StepStarted;
+    /// <summary>True when a request starts, false when it ends for any reason (done, stopped, failed).</summary>
+    public event Action<bool>? BusyChanged;
 
     private RelayHost(string historyPath, string reasoningPath)
     {
@@ -54,9 +60,12 @@ public sealed class RelayHost : IDisposable
         History = new HistoryStore(historyPath);
         Reasoning = new ReasoningService(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, reasoningPath);
         var executor = new ActionExecutor(Core, Apps, Reasoning);
-        Assistant = new Assistant(Core, executor, History, SpeakAsync, _earcons, line => Log?.Invoke(line));
+        var planner = new ModelPlanner(Reasoning, Core, Apps);
+        Assistant = new Assistant(Core, executor, History, SpeakAsync, _earcons, line => Log?.Invoke(line),
+            (utterance, ct) => planner.PlanAsync(utterance, Assistant!.Autonomy, ct));
         Assistant.StateChanged += s => StateChanged?.Invoke(s);
         Assistant.StepRecorded += r => StepRecorded?.Invoke(r);
+        Assistant.StepStarted += (i, n, d) => StepStarted?.Invoke(i, n, d);
         Assistant.StopListeningRequested += () => StopListening("voice command");
     }
 
@@ -66,6 +75,7 @@ public sealed class RelayHost : IDisposable
         var host = new RelayHost(historyPath ?? HistoryStore.DefaultPath, reasoningPath ?? ReasoningService.DefaultSettingsPath);
         await Task.Run(host.Apps.Refresh);
         host._input = new SpeechInput(host.Apps.Apps.Select(a => a.Name));
+        host._input.AudioLevel += level => host.AudioLevel?.Invoke(level);
         if (registerHotkey)
         {
             host._hotkey = new GlobalHotkey();
@@ -165,6 +175,7 @@ public sealed class RelayHost : IDisposable
             }
             started = _current = new CancellationTokenSource();
         }
+        BusyChanged?.Invoke(true);
         _ = RunAsync(text, confidence, started);
     }
 
@@ -197,6 +208,7 @@ public sealed class RelayHost : IDisposable
                 }
             }
             cts.Dispose();
+            BusyChanged?.Invoke(false);
         }
     }
 

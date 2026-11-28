@@ -78,6 +78,19 @@ public sealed partial class RelayCore
         return result.Deserialize<PlanResult>(Json) ?? throw new RelayCoreException("bad_json", "empty plan");
     }
 
+    /// <summary>Validate and authorize actions a model proposed. The model never decides; this does.</summary>
+    public DecideResult Decide(JsonArray actions, bool isFinal, Autonomy autonomy)
+    {
+        JsonNode result = Call(new JsonObject
+        {
+            ["op"] = "decide",
+            ["actions"] = actions,
+            ["final"] = isFinal,
+            ["autonomy"] = autonomy.ToString().ToLowerInvariant(),
+        });
+        return result.Deserialize<DecideResult>(Json) ?? throw new RelayCoreException("bad_json", "empty decision");
+    }
+
     public IReadOnlyList<NameMatch> ResolveName(string spoken, IEnumerable<string> candidates, int limit = 3)
     {
         var list = new JsonArray();

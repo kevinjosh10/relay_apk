@@ -136,7 +136,10 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
     }
 
     /// <summary>Answer a spoken question in one or two sentences.</summary>
-    public async Task<ProviderResult> AskAsync(string question, CancellationToken ct)
+    public Task<ProviderResult> AskAsync(string question, CancellationToken ct) => ChatAsync(SpokenAnswerPrompt, question, 300, ct);
+
+    /// <summary>One system + user exchange with the configured provider; returns the text reply.</summary>
+    public async Task<ProviderResult> ChatAsync(string system, string user, int maxTokens, CancellationToken ct)
     {
         if (!IsConfigured(out string reason))
         {
@@ -152,9 +155,9 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
                 Content = JsonContent.Create(new JsonObject
                 {
                     ["model"] = Settings.Model,
-                    ["max_tokens"] = 300,
-                    ["system"] = SpokenAnswerPrompt,
-                    ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = question }),
+                    ["max_tokens"] = maxTokens,
+                    ["system"] = system,
+                    ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = user }),
                 }),
             }
             : new HttpRequestMessage(HttpMethod.Post, Combine(baseUri!, "chat/completions"))
@@ -162,10 +165,10 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
                 Content = JsonContent.Create(new JsonObject
                 {
                     ["model"] = Settings.Model,
-                    ["max_tokens"] = 300,
+                    ["max_tokens"] = maxTokens,
                     ["messages"] = new JsonArray(
-                        new JsonObject { ["role"] = "system", ["content"] = SpokenAnswerPrompt },
-                        new JsonObject { ["role"] = "user", ["content"] = question }),
+                        new JsonObject { ["role"] = "system", ["content"] = system },
+                        new JsonObject { ["role"] = "user", ["content"] = user }),
                 }),
             };
         Authorize(req, p, key);

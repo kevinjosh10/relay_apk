@@ -1,0 +1,86 @@
+<Window x:Class="Relay.Desktop.Notch.NotchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:n="clr-namespace:Relay.Desktop.Notch"
+        Title="Relay"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize"
+        Width="620" Height="460" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        AutomationProperties.Name="Relay status">
+  <!-- Fully transparent pixels of a layered window pass clicks through, so only the island and
+       the cards catch the mouse; the rest of the strip never blocks the desktop. -->
+  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Top">
+
+    <n:Island x:Name="Pill" Background="{StaticResource Notch}" Margin="0,8,0,0"
+            Width="112" Height="30" CornerRadius="15" ClipToBounds="True" Cursor="Hand"
+            HorizontalAlignment="Center" MouseLeftButtonUp="OnPillClick"
+            AutomationProperties.AutomationId="Notch">
+      <Grid>
+        <!-- Off / listening / status -->
+        <Grid x:Name="IdlePanel" Margin="13,0">
+          <Path x:Name="Mark" Height="15" Width="17" Stretch="Uniform" Fill="{StaticResource NotchInk}"
+                HorizontalAlignment="Left" VerticalAlignment="Center" />
+          <TextBlock x:Name="IdleText" Margin="26,0,0,1" VerticalAlignment="Center" FontFamily="{StaticResource Sans}"
+                     FontSize="13" FontWeight="Medium" Foreground="{StaticResource NotchInk}" TextTrimming="CharacterEllipsis" />
+          <StackPanel x:Name="Bars" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0" />
+          <Ellipse x:Name="Dot" Width="6" Height="6" HorizontalAlignment="Right" VerticalAlignment="Center"
+                   Fill="{StaticResource NotchInkDim}" />
+        </Grid>
+
+        <!-- Working: what Relay is doing now, step n of total, honest progress. -->
+        <Grid x:Name="WorkPanel" Margin="18,11,18,12" Opacity="0" IsHitTestVisible="False">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <TextBlock x:Name="WorkTitle" FontFamily="{StaticResource Sans}" FontSize="15" FontWeight="Medium"
+                     Foreground="{StaticResource NotchInk}" TextTrimming="CharacterEllipsis" Margin="0,0,56,0" />
+          <TextBlock x:Name="WorkMeta" HorizontalAlignment="Right" FontFamily="{StaticResource Mono}" FontSize="12"
+                     Foreground="{StaticResource NotchInkDim}" Margin="0,3,0,0" />
+          <Grid x:Name="Track" Grid.Row="1" Height="3" Margin="0,10,0,0" ClipToBounds="True">
+            <Border Background="{StaticResource NotchTrack}" CornerRadius="1.5" />
+            <Border x:Name="Fill" Background="{StaticResource NotchInk}" CornerRadius="1.5" HorizontalAlignment="Left" Width="0" />
+            <Canvas x:Name="ShimmerHost" HorizontalAlignment="Left" ClipToBounds="True">
+              <Rectangle x:Name="Shimmer" Width="60" Height="3">
+                <Rectangle.Fill>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#00F2F2F2" Offset="0" />
+                    <GradientStop Color="#99F2F2F2" Offset="0.5" />
+                    <GradientStop Color="#00F2F2F2" Offset="1" />
+                  </LinearGradientBrush>
+                </Rectangle.Fill>
+                <Rectangle.RenderTransform>
+                  <TranslateTransform x:Name="ShimmerX" />
+                </Rectangle.RenderTransform>
+              </Rectangle>
+            </Canvas>
+          </Grid>
+        </Grid>
+
+        <!-- Asking: a yes/no question that can also be answered by voice. -->
+        <Grid x:Name="AskPanel" Margin="20,14,14,14" Opacity="0" IsHitTestVisible="False">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <TextBlock x:Name="AskText" FontFamily="{StaticResource Sans}" FontSize="15" FontWeight="Medium"
+                     Foreground="{StaticResource NotchInk}" TextWrapping="Wrap" MaxHeight="42" TextTrimming="CharacterEllipsis" />
+          <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="NoButton" Content="No" Style="{StaticResource Pill}" MinHeight="34" Margin="0,0,8,0"
+                    Foreground="{StaticResource NotchInk}" BorderBrush="#5A5A5A" Click="OnNo"
+                    AutomationProperties.AutomationId="NotchNo" />
+            <Button x:Name="YesButton" Content="Yes" Style="{StaticResource FilledPill}" MinHeight="34"
+                    Background="{StaticResource NotchInk}" Foreground="#000000" Click="OnYes"
+                    AutomationProperties.AutomationId="NotchYes" />
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </n:Island>
+
+    <!-- Finished tasks drop out from under the island, newest first, and tuck back up. -->
+    <StackPanel x:Name="Toasts" Width="440" Margin="0,8,0,0" />
+
+    <!-- Screen readers: polite updates for progress, assertive for questions. -->
+    <TextBlock x:Name="LiveText" Width="1" Height="1" Opacity="0" AutomationProperties.LiveSetting="Polite" />
+  </StackPanel>
+</Window>

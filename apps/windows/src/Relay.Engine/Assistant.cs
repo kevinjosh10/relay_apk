@@ -21,7 +21,8 @@ public sealed class Assistant(
     HistoryStore history,
     Func<string, CancellationToken, Task> speak,
     Earcons earcons,
-    Action<string> log)
+    Action<string> log,
+    Func<string, CancellationToken, Task<Providers.PlannerOutcome>>? planner = null)
 {
     /// <summary>Below this recognizer confidence, Relay repeats what it heard before acting.</summary>
     public const float TrustedConfidence = 0.55f;
@@ -39,6 +40,12 @@ public sealed class Assistant(
     /// <summary>Raised after each step is written to History.</summary>
     public event Action<StepReport>? StepRecorded;
 
+    /// <summary>Raised when a step starts: zero-based index, total steps, description. Drives honest progress (no invented percentages).</summary>
+    public event Action<int, int, string>? StepStarted;
+
+    /// <summary>Raised when the whole utterance is finished (spoken summary done or cancelled).</summary>
+    public event Action? Finished;
+
     /// <summary>Handle one finalized utterance. <paramref name="ask"/> speaks a question and returns the user's reply (null on timeout).</summary>
     public async Task<IReadOnlyList<StepReport>> HandleAsync(
         string utterance,
@@ -55,6 +62,40 @@ public sealed class Assistant(
         Transition("transcript_final");
 
         PlanResult plan = core.Plan(utterance, isFinal: true, Autonomy);
+
+        // Anything the offline parser couldn't fully map goes to the reasoning model, which may only
+        // PROPOSE typed actions; relay-core validates and authorizes them (they arrive as a normal plan).
+        if ((plan.Steps.Count == 0 || plan.Unresolved.Count > 0) && planner is not null)
+        {
+            Transition("need_observation");
+            Transition("observation_ready"); // Understanding -> Observing -> Planning: model planning
+            Providers.PlannerOutcome po = await planner(utterance, ct);
+            if (po.Plan is { } mp)
+            {
+                foreach (string bad in mp.Rejected)
+                {
+                    log($"  (model proposal rejected) {bad}");
+                }
+                if (mp.Plan.Steps.Count == 0 && mp.Reply.Length > 0)
+                {
+                    bool answered = mp.Kind == "answer";
+                    Record(utterance, answered ? "Answer" : "Not supported yet", answered ? Outcome.Completed : Outcome.Cancelled,
+                        mp.Reply, answered ? "answered by the reasoning provider" : "the model found no supported action", 0, reports);
+                    if (answered) earcons.Done(); else earcons.Error();
+                    Transition("respond");
+                    await FinishAsync(mp.Reply, ct);
+                    return reports;
+                }
+                if (mp.Plan.Steps.Count > 0)
+                {
+                    plan = mp.Plan;
+                }
+            }
+            else if (po.Error is not null)
+            {
+                log($"  (planner) {po.Error}");
+            }
+        }
 
         if (plan.Steps.Count == 0)
         {
@@ -132,6 +173,7 @@ public sealed class Assistant(
                     break;
             }
 
+            StepStarted?.Invoke(i, plan.Steps.Count, step.Describe);
             var sw = Stopwatch.StartNew();
             ActionResult result = await executor.ExecuteAsync(step.Action, lastWindow, ct);
             Transition("dispatched");
@@ -224,6 +266,7 @@ public sealed class Assistant(
         }
         Transition("speech_finished");
         Transition("settle");
+        Finished?.Invoke();
     }
 
     private void Record(string utterance, string description, Outcome outcome, string spoken, string detail, int ms, List<StepReport> reports)

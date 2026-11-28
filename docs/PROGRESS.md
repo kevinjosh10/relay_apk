@@ -83,3 +83,29 @@ Append-only. Each entry states what was done, the evidence, and what is still un
 - Typed text is not read back (needs UI Automation, Phase 4). Media keys cannot be verified.
 - Questions need a reasoning provider (none configured). Recognition is English only (SAPI en-US); Indian languages need Whisper/Sherpa-ONNX models (download needs owner approval).
 - No desktop UI, tray icon or installer yet.
+
+---
+
+## 2026-11-28 — Windows desktop shell: notch, workspace, tray; any-request planning
+
+**Done**
+
+- Owner direction: always-on-top notch with progress and task pops (laptop), edge light + task pop (phone), final wordmark font, design skills, reference study, "listen should handle anything".
+- Installed and read design skills: apple-design, emil-design-eng, animate, choreograph, review-animations, high-end-visual-design, minimalist-ui, apple-hig (plus existing taste-skill, impeccable, ui-ux-pro-max, frontend-design). Studied raycast.com, wisprflow.ai, nothing.tech, linear.app, apple.com, vercel.com/geist in the browser (consent banners declined). See FRONTEND_REFERENCES.md.
+- Wordmark rebuilt from Albert Sans 800 (owner-confirmed against their reference; OFL).
+- Windows shell in WPF (ADR-0008): notch island (off / listening with real mic level / working with step n of total and honest progress / asking with Yes-No / finished-task cards), workspace (History, API setup, command box), tray menu, single instance, non-activating overlay.
+- "Model proposes, policy disposes" for any request: unmatched requests go to the reasoning provider, which may only return Relay's typed actions; new relay-core `validate` + FFI `decide` validate every field and apply policy before execution.
+- Owner-supplied test key stored only in Windows Credential Manager (`Relay/provider/custom`), pointing at the owner's local proxy.
+
+**Evidence**
+
+- Rust: 57 tests pass (incl. model proposals `cmd /c del…` denied, unknown action kinds rejected, file/javascript/credential URLs refused); clippy -D warnings clean.
+- .NET: solution builds with 0 warnings; 21 tests pass.
+- Real runs via the owner's proxy (169 models discovered): "could you pull up the calculator for me" → Calculator opened (window observed); "what's 15 percent of 2400" → "Fifteen percent of 2400 is 360"; "make it a bit quieter" / "bring the sound back up a little" → volume 0.32→0.22→0.32 read back; "send an email to my boss…" → honestly unsupported; adversarial app name → no match, nothing launched. Bug found and fixed: "find me some lofi music" searched for "me some…" (parser filler).
+- Desktop app driven through UI Automation: typed commands, Yes/No on the island, listening toggled; island states self-rendered to PNG and reviewed (DESIGN_AUDIT.md round 1, six findings fixed).
+
+**Unverified / limits**
+
+- Spoken commands with a real microphone (needs the owner). Recognition is Windows SAPI en-US.
+- The owner's proxy runs on 127.0.0.1 but likely forwards to cloud models; Relay treats loopback as local and cannot see further.
+- Android app (edge light, phone pop) not started; website not started. Directive conflict pending owner answer: hardware-independence directive (no local models) vs. the later universal directive (local inference).

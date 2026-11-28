@@ -69,7 +69,10 @@ static async Task<int> Say(string utterance, bool speakAloud)
     Func<string, CancellationToken, Task> speak = speakAloud
         ? async (text, ct) => { using CancellationTokenRegistration _ = ct.Register(voice.StopAll); await voice.SpeakAsync(text); }
         : (_, _) => Task.CompletedTask;
-    var assistant = new Assistant(core, executor, new HistoryStore(HistoryStore.DefaultPath), speak, earcons, Console.WriteLine);
+    var planner = new ModelPlanner(reasoning, core, apps);
+    Assistant? assistant = null;
+    assistant = new Assistant(core, executor, new HistoryStore(HistoryStore.DefaultPath), speak, earcons, Console.WriteLine,
+        (u, ct) => planner.PlanAsync(u, assistant!.Autonomy, ct));
     Console.WriteLine($"you: {utterance}");
     await assistant.HandleAsync(utterance, confidence: 1f, async (question, ct) =>
     {

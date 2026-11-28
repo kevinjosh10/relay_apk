@@ -10,7 +10,11 @@
       "files": {
         "GeneralSans_Complete/Fonts/TTF/GeneralSans-Variable.ttf": "general-sans/GeneralSans-Variable.ttf",
         "GeneralSans_Complete/Fonts/TTF/GeneralSans-VariableItalic.ttf": "general-sans/GeneralSans-VariableItalic.ttf",
-        "GeneralSans_Complete/License/FFL.txt": "general-sans/FFL.txt"
+        "GeneralSans_Complete/License/FFL.txt": "general-sans/FFL.txt",
+        "GeneralSans_Complete/Fonts/OTF/GeneralSans-Regular.otf": "general-sans/GeneralSans-Regular.otf",
+        "GeneralSans_Complete/Fonts/OTF/GeneralSans-Medium.otf": "general-sans/GeneralSans-Medium.otf",
+        "GeneralSans_Complete/Fonts/OTF/GeneralSans-Semibold.otf": "general-sans/GeneralSans-Semibold.otf",
+        "GeneralSans_Complete/Fonts/OTF/GeneralSans-Bold.otf": "general-sans/GeneralSans-Bold.otf"
       },
       "sha256_prefix": {
         "general-sans/GeneralSans-Variable.ttf": "4b2539d9ed3367e8",
@@ -23,15 +27,34 @@
       "licence": "SIL Open Font License 1.1",
       "mode": "committed",
       "source": "https://github.com/google/fonts/tree/main/ofl/dmmono",
-      "files": ["dm-mono/DMMono-Light.ttf", "dm-mono/DMMono-Regular.ttf", "dm-mono/DMMono-Medium.ttf", "dm-mono/OFL.txt"]
+      "files": [
+        "dm-mono/DMMono-Light.ttf",
+        "dm-mono/DMMono-Regular.ttf",
+        "dm-mono/DMMono-Medium.ttf",
+        "dm-mono/OFL.txt"
+      ]
     },
     {
       "family": "Lexend",
-      "role": "source for the 'relay' wordmark outlines only (not shipped in apps)",
+      "role": "superseded wordmark source (kept for history; not shipped)",
       "licence": "SIL Open Font License 1.1",
       "mode": "committed",
       "source": "https://github.com/google/fonts/tree/main/ofl/lexend",
-      "files": ["lexend/Lexend-Variable.ttf", "lexend/OFL.txt"]
+      "files": [
+        "lexend/Lexend-Variable.ttf",
+        "lexend/OFL.txt"
+      ]
+    },
+    {
+      "family": "Albert Sans",
+      "role": "source for the 'relay' wordmark outlines only (owner-confirmed final wordmark font; not shipped in apps)",
+      "licence": "SIL Open Font License 1.1",
+      "mode": "committed",
+      "source": "https://github.com/google/fonts/tree/main/ofl/albertsans",
+      "files": [
+        "albert-sans/AlbertSans-Variable.ttf",
+        "albert-sans/OFL.txt"
+      ]
     }
   ]
 }

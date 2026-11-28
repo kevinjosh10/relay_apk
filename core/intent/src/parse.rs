@@ -82,7 +82,7 @@ fn parse_clause(clause: &str, ctx: &mut Context) -> Option<Action> {
         return Some(a);
     }
     if let Some(target) = after_prefix(clause, &["open up", "open", "launch", "start", "run"]) {
-        return open(drop_article(target), ctx);
+        return open(strip_app_words(drop_article(target)), ctx);
     }
     if let Some(target) = after_prefix(
         clause,
@@ -203,8 +203,32 @@ fn search(clause: &str, ctx: &mut Context) -> Option<Action> {
     web_search(query, site, ctx)
 }
 
+/// Spoken filler at the start of a search ("find ME SOME lofi music") is not part of the query.
+fn strip_search_filler(q: &str) -> &str {
+    const FILLER: &[&str] = &["me some", "me a", "me an", "me the", "me", "for me", "some", "us some", "us"];
+    let mut rest = q.trim();
+    loop {
+        let lower = fold(rest);
+        match FILLER.iter().filter(|f| starts_with_word(&lower, f)).max_by_key(|f| f.len()) {
+            Some(f) => rest = rest[f.len()..].trim_start(),
+            None => return rest,
+        }
+    }
+}
+
+/// "the app called Spotify", "an application named Obsidian" -> "Spotify" / "Obsidian".
+fn strip_app_words(name: &str) -> &str {
+    let lower = fold(name);
+    for lead in ["app called ", "app named ", "application called ", "application named ", "program called "] {
+        if lower.starts_with(lead) {
+            return name[lead.len()..].trim();
+        }
+    }
+    name
+}
+
 fn web_search(query: &str, site: &'static Site, ctx: &mut Context) -> Option<Action> {
-    let query = tidy(query);
+    let query = tidy(strip_search_filler(query));
     if query.is_empty() {
         return None;
     }
@@ -228,7 +252,7 @@ fn looks_like_domain(s: &str) -> bool {
 
 /// An application or window name as spoken: words only. Rejects anything that could be read
 /// as a path, a command-line flag or shell syntax, so it can never be smuggled into a launcher.
-fn is_plain_name(s: &str) -> bool {
+pub(crate) fn is_plain_name(s: &str) -> bool {
     const FORBIDDEN: &[char] = &[
         '/', '\\', ':', '&', '|', ';', '<', '>', '`', '$', '%', '"', '\'', '^', '(', ')', '{', '}', '[', ']', '*', '?',
         '=', '~', '!', '@', '#',
@@ -393,6 +417,19 @@ mod tests {
     fn plain_search_uses_the_site_in_context() {
         let s = steps("open youtube and search for cooking videos");
         assert_eq!(url(&s[1]), "https://www.youtube.com/results?search_query=cooking+videos");
+    }
+
+    #[test]
+    fn search_filler_is_not_part_of_the_query() {
+        let s = steps("find me some lofi music to study to");
+        assert!(matches!(&s[0], Action::WebSearch { query, .. } if query == "lofi music to study to"), "{s:?}");
+        let s = steps("look up for me the weather in chennai");
+        assert!(matches!(&s[0], Action::WebSearch { query, .. } if query == "the weather in chennai"), "{s:?}");
+    }
+
+    #[test]
+    fn app_called_wording_is_dropped() {
+        assert_eq!(steps("open the app called Spotify"), vec![Action::OpenApp { app: "Spotify".into() }]);
     }
 
     #[test]

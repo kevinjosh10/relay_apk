@@ -55,6 +55,16 @@ public sealed record PlanResult(string Utterance, IReadOnlyList<PlannedStep> Ste
 
 public sealed record NameMatch(string Candidate, float Score);
 
+/// <summary>Model-proposed actions after relay-core validation and policy. <c>Rejected</c> lists proposals that were not valid actions at all.</summary>
+public sealed record DecideResult(IReadOnlyList<PlannedStep> Steps, IReadOnlyList<string> Rejected, bool NeedsConfirmation);
+
+/// <summary>A plan that came from a reasoning model (already validated and authorized locally) plus its spoken reply.</summary>
+public sealed record ModelPlan(PlanResult Plan, string Reply, IReadOnlyList<string> Rejected)
+{
+    /// <summary>"actions", "answer" or "unsupported", as the model classified the request.</summary>
+    public string Kind { get; init; } = "actions";
+}
+
 public sealed record VoiceSession(string State, bool AlwaysOn)
 {
     public static VoiceSession Idle { get; } = new("idle", false);

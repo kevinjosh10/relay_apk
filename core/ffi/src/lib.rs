@@ -13,7 +13,7 @@
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use relay_intent::{parse, resolve_name, Action};
+use relay_intent::{parse, resolve_name, validate, Action};
 use relay_policy::{decide, risk_of, Autonomy, Decision, PolicyContext, Risk};
 use relay_voice::{step, Event, Session};
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,14 @@ enum Request {
     },
     /// Advance the voice session state machine.
     VoiceStep { session: Session, event: Event },
+    /// Validate and authorize actions proposed by a model (untrusted). Unknown kinds are rejected.
+    Decide {
+        actions: Vec<Value>,
+        #[serde(rename = "final")]
+        is_final: bool,
+        #[serde(default)]
+        autonomy: Autonomy,
+    },
 }
 
 fn default_limit() -> usize {
@@ -55,6 +63,14 @@ struct PlannedStep {
     describe: String,
     risk: Risk,
     decision: Decision,
+}
+
+#[derive(Serialize)]
+struct DecideResponse {
+    steps: Vec<PlannedStep>,
+    /// Proposals that are not valid Relay actions at all (wrong kind or shape), with the reason.
+    rejected: Vec<String>,
+    needs_confirmation: bool,
 }
 
 #[derive(Serialize)]
@@ -99,6 +115,25 @@ fn dispatch(request: &str) -> Result<Value, (&'static str, String)> {
             Ok(to_value(&PlanResponse { utterance: plan.utterance, steps, unresolved: plan.unresolved, needs_confirmation }))
         }
         Request::ResolveName { spoken, candidates, limit } => Ok(to_value(&resolve_name(&spoken, &candidates, limit))),
+        Request::Decide { actions, is_final, autonomy } => {
+            let ctx = PolicyContext { autonomy, transcript_final: is_final };
+            let mut steps = Vec::new();
+            let mut rejected = Vec::new();
+            for raw in actions {
+                match serde_json::from_value::<Action>(raw) {
+                    Ok(action) => {
+                        let decision = match validate(&action) {
+                            Ok(()) => decide(&action, &ctx),
+                            Err(reason) => Decision::Deny { reason },
+                        };
+                        steps.push(PlannedStep { describe: action.describe(), risk: risk_of(&action), decision, action });
+                    }
+                    Err(e) => rejected.push(e.to_string()),
+                }
+            }
+            let needs_confirmation = steps.iter().any(|s| matches!(s.decision, Decision::Confirm { .. }));
+            Ok(to_value(&DecideResponse { steps, rejected, needs_confirmation }))
+        }
         Request::VoiceStep { session, event } => {
             step(session, &event).map(|s| to_value(&s)).map_err(|e| ("invalid_transition", e.to_string()))
         }
@@ -194,6 +229,29 @@ mod tests {
         let bad = call(json!({ "op": "voice_step",
             "session": { "state": "idle", "always_on": false }, "event": { "event": "confirmed" } }));
         assert_eq!(bad["error"]["code"], "invalid_transition");
+    }
+
+    #[test]
+    fn decide_validates_and_authorizes_model_proposals() {
+        let r = call(json!({ "op": "decide", "final": true, "actions": [
+            { "kind": "open_app", "app": "Calculator" },
+            { "kind": "open_app", "app": "cmd /c del everything" },
+            { "kind": "close_app", "app": "Notepad" },
+            { "kind": "format_disk", "drive": "C" }
+        ]}));
+        let steps = r["result"]["steps"].as_array().expect("steps");
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[0]["decision"]["decision"], "allow");
+        assert_eq!(steps[1]["decision"]["decision"], "deny");
+        assert_eq!(steps[2]["decision"]["decision"], "confirm");
+        assert_eq!(r["result"]["rejected"].as_array().expect("rejected").len(), 1);
+        assert_eq!(r["result"]["needs_confirmation"], true);
+    }
+
+    #[test]
+    fn decide_never_acts_on_a_partial_transcript() {
+        let r = call(json!({ "op": "decide", "final": false, "actions": [{ "kind": "open_app", "app": "Calculator" }] }));
+        assert_eq!(r["result"]["steps"][0]["decision"]["decision"], "deny");
     }
 
     #[test]
