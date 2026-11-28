@@ -15,6 +15,12 @@ Honest constraints on what Relay can do, and why. Kept current as phases land.
 
 ## Current engineering state (changes as work lands)
 
+- **Android (2026-11-29): code complete, not yet run.** It compiles, lints and passes 20 JVM unit tests, but has not been installed on a phone or emulator. The native core needs `rustup target add aarch64-linux-android x86_64-linux-android` once before a full build.
+- Android: the volume-up + volume-down shortcut, the edge light, the task pop, typing and "it worked" checks all need Relay turned on in Accessibility settings. Without it Relay still listens from its own screen, but says it can't confirm actions.
+- Android: accessibility services don't receive volume keys while the screen is off, so the shortcut works only with the screen on. Holding both volume keys for 3 seconds is also Android's own accessibility shortcut; Relay reacts to a quick press of both.
+- Android 12+ may refuse to start microphone listening from the background (when the shortcut is pressed in another app). Relay then says so and asks you to open it once; it never listens hidden. Not yet checked on a device.
+- Android speech: on Android 12+ the on-device recognizer is used when the phone has one; on older phones the system recognizer is asked to prefer offline but may use its own network service. Cloud transcripts on Android have no second recognizer to agree with, so actions that change something are read back first.
+- Android "close app" goes to the home screen (apps can't close other apps); "close the window" goes back one screen.
 - Reasoning is cloud-only by owner decision (ADR-0009): offline, Relay runs commands from its local parser and catalog but cannot answer open-ended questions.
 - Cloud speech (OpenAI-compatible, Sarvam) is sent per utterance, after the Windows recognizer finds where speech starts and ends. If Windows hears nothing, nothing is sent; very quiet or very short speech (< 400 ms) is not transcribed.
 - A cloud transcript has no confidence score. It is trusted only when the Windows recognizer heard the same words; otherwise Relay reads the request back ("I heard … Is that right?") before any step that changes something. Expect more read-backs for accents or languages SAPI en-US handles poorly.

@@ -154,3 +154,13 @@ Owner instruction: build everything end to end, run nothing on the laptop until 
 - `packaging/windows/build-installer.ps1`: self-contained ReadyToRun publish of the desktop app → zip payload → single-file compressed installer + SHA-256.
 - Evidence: solution builds with 0 warnings; 41 silent tests pass (6 installer tests on temp folders with a recording system seam; audio tests excluded by instruction).
 - Unverified: publish script not run (first run downloads .NET runtime packs); no real install/uninstall performed; installer UI not opened; not code-signed.
+
+---
+
+## 2026-11-29 — Android app (code complete; not run on a device)
+
+- `apps/android`: Kotlin + Compose app with the same engine design as Windows. relay-core is cross-compiled per ABI and linked through a C JNI shim (UTF-8 byte arrays, no new Rust dependencies). Assistant loop, model planner (proposals only, validated by relay-core), cloud-only reasoning incl. Sarvam, speech (phone recognizer on-device where available; OpenAI/Whisper, Sarvam, custom via an energy endpointer that sends one clip per utterance), phone TTS + cloud voices with fallback, Keystore-encrypted keys, SQLite History.
+- Phone surfaces the owner asked for: volume up + down together toggles always-on listening (accessibility key filter; lone presses replayed as normal volume steps), edge light in the edge-light token colours following the real mic level, notch-like pop with "Step n of N" progress and ✓/✕/! results, haptic ticks. Verified execution: foreground app, field text read-back, stream volume, music state.
+- Hardened from the Windows reviews: queue never fails open, cloud transcripts read back before changing anything, partial results never used, redirects not followed with keys, no DNS lookups in the loopback check, backups and device transfer excluded.
+- Evidence: offline Gradle build (AGP 8.13.0, Kotlin 2.1.20, JDK 17 daemon) compiles with 0 Kotlin warnings; `lintDebug` 0 errors; 20 JVM unit tests pass (chord detector, endpointer, WAV, endpoint policy, planner JSON, spring, provider request/response contracts, core JSON mapping); debug APK assembles without the native core; JNI shim compiles with NDK clang `-Wall -Wextra -Werror`.
+- Unverified: not installed on any phone or emulator; native core not linked (Rust Android targets not installed: `rustup target add aarch64-linux-android x86_64-linux-android`); overlays, chord, speech and actions never exercised on a device.

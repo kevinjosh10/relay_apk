@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Relay is an accessibility tool for blind and low-vision people: it listens for the volume-up +
+     volume-down chord, shows the edge light and task pops, types into the focused field, and checks
+     which app is in front to verify what it did. It never reads password fields. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeViewFocused"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRequestFilterKeyEvents|flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:canRequestFilterKeyEvents="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_description"
+    android:isAccessibilityTool="true"
+    android:notificationTimeout="50"
+    android:summary="@string/accessibility_summary" />
