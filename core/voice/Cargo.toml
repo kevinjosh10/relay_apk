@@ -1,0 +1,11 @@
+[package]
+name = "relay-voice"
+description = "Relay's voice session state machine: 15 observable states, interrupt anywhere, always-on loop."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true

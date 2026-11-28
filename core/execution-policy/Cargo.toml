@@ -1,0 +1,11 @@
+[package]
+name = "relay-policy"
+description = "Deterministic authorization: the model proposes, this decides."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+relay-intent.workspace = true
