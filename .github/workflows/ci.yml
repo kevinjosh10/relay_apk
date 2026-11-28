@@ -1,0 +1,50 @@
+name: CI
+
+# Builds and tests every push and pull request. Live checks (microphone, speakers, real keys,
+# devices) are not run here; they are logged by hand in docs/PROGRESS.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: relay-core (Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add clippy
+      - run: cargo test --workspace --manifest-path core/Cargo.toml
+      - run: cargo clippy --workspace --all-targets --manifest-path core/Cargo.toml -- -D warnings
+
+  windows:
+    name: Windows engine, desktop, installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build apps/windows/Relay.Windows.slnx -nologo
+      # Audio tests need speakers; the runner has none.
+      - run: dotnet test apps/windows/Relay.Windows.slnx --no-build -nologo --filter "FullyQualifiedName!~SpeechAudioTests"
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: NDK, CMake and Rust Android targets
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "cmake;3.22.1" > /dev/null
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Unit tests, lint and debug APK (with relay-core)
+        working-directory: apps/android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug

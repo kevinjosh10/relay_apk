@@ -52,7 +52,7 @@ uv run --no-project python -P scripts/brand/build_wordmark.py       # "relay" wo
 cargo test --workspace --manifest-path core/Cargo.toml                    # Rust core (63 tests)
 cargo clippy --workspace --all-targets --manifest-path core/Cargo.toml -- -D warnings
 dotnet build apps/windows/Relay.Windows.slnx                               # also builds relay_core.dll
-dotnet test  apps/windows/Relay.Windows.slnx                               # 43 tests (2 need speakers + SAPI: --filter "FullyQualifiedName!~SpeechAudioTests" to skip)
+dotnet test  apps/windows/Relay.Windows.slnx                               # 44 tests (2 need speakers + SAPI: --filter "FullyQualifiedName!~SpeechAudioTests" to skip)
 apps/windows/src/Relay.Cli/bin/Debug/net10.0-windows/win-x64/relay.exe doctor
 ```
 

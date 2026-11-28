@@ -45,10 +45,22 @@ android {
     }
     ndkVersion = "27.1.12297006"
 
+    // Release signing: the owner's keystore, provided only through environment variables (CI secrets).
+    // Without them a release build is left unsigned and the release workflow ships the debug APK instead.
+    val keystore = System.getenv("RELAY_KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.exists() }
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = keystore
+            storePassword = System.getenv("RELAY_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("RELAY_KEY_ALIAS")
+            keyPassword = System.getenv("RELAY_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Release signing comes from the owner's keystore (never committed); see packaging/android.
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 

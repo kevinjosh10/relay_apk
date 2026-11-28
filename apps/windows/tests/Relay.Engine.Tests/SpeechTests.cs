@@ -100,6 +100,18 @@ public sealed class SpeechServiceContractTests : IDisposable
     }
 
     [Fact]
+    public async Task Custom_speech_uses_its_own_key_never_the_reasoning_gateway_key()
+    {
+        _handler.Reply = "{\"text\":\"hi\"}";
+        SpeechService s = Service(new SpeechSettings { SttProvider = "custom", CustomBaseUrl = "https://speech.example.net/v1" });
+
+        await s.TranscribeAsync(Wav, CancellationToken.None);
+
+        Assert.Equal("https://speech.example.net/v1/audio/transcriptions", _handler.Uri);
+        Assert.Equal("Bearer test-key-custom-speech", _handler.Authorization);
+    }
+
+    [Fact]
     public async Task Nothing_is_sent_while_cloud_is_off()
     {
         SpeechService s = Service(new SpeechSettings { SttProvider = "sarvam", TtsProvider = "openai" }, allowCloud: false);

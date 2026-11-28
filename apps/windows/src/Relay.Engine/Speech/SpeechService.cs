@@ -63,7 +63,9 @@ public sealed class SpeechService(HttpClient http, string settingsPath, Func<boo
             "gpt-transcribe", "gpt-4o-mini-tts", "alloy", 4096),
         new("sarvam", "Sarvam AI", SpeechProtocol.Sarvam, "https://api.sarvam.ai", "sarvam",
             "saaras:v4", "bulbul:v3", "shubh", 2500),
-        new("custom", "Custom OpenAI-compatible", SpeechProtocol.OpenAi, "", "custom",
+        // Its own key, never the custom reasoning key: the speech address is typed separately, so
+        // sharing a key would let it be sent to a server it wasn't saved for.
+        new("custom", "Custom OpenAI-compatible", SpeechProtocol.OpenAi, "", "custom-speech",
             "whisper-1", "tts-1", "alloy", 4096),
     ];
 

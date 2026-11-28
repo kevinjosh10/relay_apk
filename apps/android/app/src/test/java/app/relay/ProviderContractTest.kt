@@ -75,6 +75,14 @@ class ProviderContractTest {
         assertEquals("wav", body.getString("output_audio_codec"))
     }
 
+    @Test fun custom_speech_uses_its_own_key_never_the_reasoning_gateway_key() {
+        val t = Recorder(reply = "{\"text\":\"hi\"}".toByteArray())
+        speech(t, SpeechSettings(sttProvider = "custom", customBaseUrl = "https://speech.example.net/v1")).transcribe(wav)
+        val req = t.requests.single()
+        assertEquals("https://speech.example.net/v1/audio/transcriptions", req.url)
+        assertEquals("Bearer test-key-custom-speech", req.headers["Authorization"])
+    }
+
     @Test fun nothing_leaves_the_phone_while_cloud_is_off() {
         val t = Recorder()
         val s = speech(t, SpeechSettings(sttProvider = "sarvam", ttsProvider = "openai"), cloud = false)

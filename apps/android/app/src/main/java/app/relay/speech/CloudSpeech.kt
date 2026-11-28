@@ -47,7 +47,8 @@ class CloudSpeech(
             SpeechProviderInfo("android", "This phone", SpeechProtocol.Device, "", "", "", "", "", Int.MAX_VALUE),
             SpeechProviderInfo("openai", "OpenAI", SpeechProtocol.OpenAi, "https://api.openai.com/v1", "openai", "gpt-transcribe", "gpt-4o-mini-tts", "alloy", 4096),
             SpeechProviderInfo("sarvam", "Sarvam AI", SpeechProtocol.Sarvam, "https://api.sarvam.ai", "sarvam", "saaras:v4", "bulbul:v3", "shubh", 2500),
-            SpeechProviderInfo("custom", "Custom OpenAI-compatible", SpeechProtocol.OpenAi, "", "custom", "whisper-1", "tts-1", "alloy", 4096),
+            // Its own key, never the custom reasoning key: the speech address is typed separately.
+            SpeechProviderInfo("custom", "Custom OpenAI-compatible", SpeechProtocol.OpenAi, "", "custom-speech", "whisper-1", "tts-1", "alloy", 4096),
         )
 
         fun find(id: String?) = Catalog.firstOrNull { it.id == id }

@@ -164,3 +164,13 @@ Owner instruction: build everything end to end, run nothing on the laptop until 
 - Hardened from the Windows reviews: queue never fails open, cloud transcripts read back before changing anything, partial results never used, redirects not followed with keys, no DNS lookups in the loopback check, backups and device transfer excluded.
 - Evidence: offline Gradle build (AGP 8.13.0, Kotlin 2.1.20, JDK 17 daemon) compiles with 0 Kotlin warnings; `lintDebug` 0 errors; 20 JVM unit tests pass (chord detector, endpointer, WAV, endpoint policy, planner JSON, spring, provider request/response contracts, core JSON mapping); debug APK assembles without the native core; JNI shim compiles with NDK clang `-Wall -Wextra -Werror`.
 - Unverified: not installed on any phone or emulator; native core not linked (Rust Android targets not installed: `rustup target add aarch64-linux-android x86_64-linux-android`); overlays, chord, speech and actions never exercised on a device.
+
+---
+
+## 2026-11-29 — Full Android build with relay-core; release pipeline; custom speech key isolation
+
+- Owner approved installing the Rust Android targets (`rustup target add aarch64-linux-android x86_64-linux-android`, done).
+- Full debug APK built with relay-core: `librelay_jni.so` for arm64-v8a and x86_64 inside the APK, exporting `Java_app_relay_core_RelayCoreNative_call/abiVersion` and `relay_core_*` (llvm-nm), LOAD segments 16 KB aligned (llvm-readelf). Still not installed on a device.
+- Security (background review): custom speech now uses its own key `custom-speech` on Windows and Android (with its own key field), so the custom reasoning gateway key can never be sent to a separately typed speech address. Tests added on both platforms. Windows: 42 silent tests pass; Android: 21 unit tests pass, lint 0 errors.
+- Owner asked for every release in git: `.github/workflows/ci.yml` (Rust tests + clippy, Windows build + tests, Android tests + lint + APK on every push) and `.github/workflows/release.yml` (per `v*` tag: version check, Windows installer, Android APK, SHA-256 files, GitHub pre-release with notes from `docs/releases/`). Android release signing uses the owner's keystore from repository secrets when added; otherwise a clearly named debug-signed APK.
+- Unverified: neither workflow had run before this push; their first runs are the evidence.

@@ -25,6 +25,9 @@ internal sealed class SpeechSetup
     private readonly TextBox _address = new();
     private readonly StackPanel _voiceRow;
     private readonly StackPanel _addressRow;
+    private readonly StackPanel _keyRow = new() { Margin = new Thickness(0, 0, 0, 12) };
+    private readonly PasswordBox _key = new();
+    private readonly TextBlock _keyState = new();
     private readonly TextBlock _privacy;
     private readonly TextBlock _result;
     private readonly Button _test;
@@ -57,6 +60,8 @@ internal sealed class SpeechSetup
         _fields.Children.Add(Field(kind == SpeechKind.Stt ? "LANGUAGE · EMPTY = DETECT" : "LANGUAGE", _language, "Language code, for example en-IN"));
         _addressRow = Field("ADDRESS", _address, "Custom speech provider address, starting with https");
         _fields.Children.Add(_addressRow);
+        BuildKeyRow(owner, what);
+        _fields.Children.Add(_keyRow);
         foreach (TextBox box in new[] { _model, _voice, _language, _address })
         {
             box.LostFocus += (_, _) => SaveFields();
@@ -91,6 +96,8 @@ internal sealed class SpeechSetup
         _address.Text = s.CustomBaseUrl ?? string.Empty;
         _voiceRow.Visibility = _kind == SpeechKind.Tts ? Visibility.Visible : Visibility.Collapsed;
         _addressRow.Visibility = p.Id == "custom" ? Visibility.Visible : Visibility.Collapsed;
+        _keyRow.Visibility = p.Id == "custom" ? Visibility.Visible : Visibility.Collapsed;
+        _keyState.Text = CredentialStore.Read(p.KeyId) is { } saved ? $"SAVED · {CredentialStore.Mask(saved)}" : "NOT SAVED";
         SetHint(_model, $"Default: {(_kind == SpeechKind.Stt ? p.SttModel : p.TtsModel)}");
         SetHint(_voice, $"Default: {p.Voice}");
         _privacy.Text = _kind == SpeechKind.Stt
@@ -101,7 +108,8 @@ internal sealed class SpeechSetup
         {
             return; // the Windows status line set by the window stays
         }
-        string key = CredentialStore.Read(p.KeyId) is { } k ? $"KEY SAVED · {CredentialStore.Mask(k)}" : $"ADD YOUR {p.Name.ToUpperInvariant()} KEY UNDER ANSWERING QUESTIONS";
+        string key = CredentialStore.Read(p.KeyId) is { } k ? $"KEY SAVED · {CredentialStore.Mask(k)}"
+            : p.Id == "custom" ? "ADD THE KEY FOR THIS ADDRESS BELOW" : $"ADD YOUR {p.Name.ToUpperInvariant()} KEY UNDER ANSWERING QUESTIONS";
         _status.Text = _host.Speech.IsReady(_kind, out string why)
             ? $"READY · {p.Name.ToUpperInvariant()} · {key}"
             : $"{why.ToUpperInvariant()} · {key}";
@@ -153,6 +161,36 @@ internal sealed class SpeechSetup
         }
         _test.IsEnabled = true;
         Refresh();
+    }
+
+    /// <summary>Key for the custom speech address only (Credential Manager "Relay/provider/custom-speech").</summary>
+    private void BuildKeyRow(FrameworkElement owner, string what)
+    {
+        _keyRow.Children.Add(Label("KEY FOR THIS ADDRESS", new Thickness(0, 0, 0, 8)));
+        AutomationProperties.SetName(_key, $"{what} key for the custom address");
+        var save = new Button { Content = "Save key", Style = (Style)owner.FindResource("Pill"), Margin = new Thickness(8, 0, 0, 0) };
+        save.Click += (_, _) =>
+        {
+            if (_key.Password.Trim().Length == 0)
+            {
+                _keyState.Text = "PASTE A KEY FIRST";
+                return;
+            }
+            CredentialStore.Save("custom-speech", _key.Password.Trim());
+            _key.Clear();
+            Refresh();
+            Changed?.Invoke();
+        };
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(_key);
+        Grid.SetColumn(save, 1);
+        row.Children.Add(save);
+        _keyRow.Children.Add(row);
+        _keyState.Style = (Style)owner.FindResource("Label");
+        _keyState.Margin = new Thickness(0, 8, 0, 0);
+        _keyRow.Children.Add(_keyState);
     }
 
     private StackPanel Field(string label, TextBox box, string name)

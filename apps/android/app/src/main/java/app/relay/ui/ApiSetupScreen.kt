@@ -130,7 +130,13 @@ private fun SpeechSection(host: RelayHost, kind: SpeechKind, saved: () -> Unit) 
         if (kind == SpeechKind.Stt) "for example en-IN" else "Default: en-IN") { v ->
         save(if (kind == SpeechKind.Stt) s.copy(sttLanguage = v) else s.copy(ttsLanguage = v))
     }
-    if (p.id == "custom") Field("Address", s.customBaseUrl, "https://…") { v -> save(s.copy(customBaseUrl = v)) }
+    if (p.id == "custom") {
+        Field("Address", s.customBaseUrl, "https://…") { v -> save(s.copy(customBaseUrl = v)) }
+        Field("Key for this address", null, if (host.secrets.exists(p.keyId)) "Saved · paste to replace" else "Not saved", secret = true) { v ->
+            if (v != null) host.secrets.save(p.keyId, v)
+            saved()
+        }
+    }
 
     Label(
         if (kind == SpeechKind.Stt) "While Relay is listening, each thing you say is sent to ${p.name} to be written down. Actions are read back to you before they run."
@@ -273,7 +279,7 @@ private fun Toggle(title: String, why: String, on: Boolean, onChange: (Boolean) 
 }
 
 @Composable
-private fun Field(label: String, value: String?, hint: String, onSave: (String?) -> Unit) {
+private fun Field(label: String, value: String?, hint: String, secret: Boolean = false, onSave: (String?) -> Unit) {
     val c = LocalColors.current
     var text by remember(value) { mutableStateOf(value.orEmpty()) }
     Label(label, Modifier.padding(top = 8.dp))
@@ -282,7 +288,7 @@ private fun Field(label: String, value: String?, hint: String, onSave: (String?)
             if (text.isEmpty()) Body(hint, secondary = true)
             BasicTextField(
                 text, { text = it }, singleLine = true, textStyle = style(RelayTokens.Type.body), cursorBrush = SolidColor(c.onBackground),
-                visualTransformation = VisualTransformation.None,
+                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label. $hint" },
             )
         }
