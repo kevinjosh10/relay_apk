@@ -1,7 +1,11 @@
 version: 2
 updates:
   # Keeps the SHA-pinned GitHub Actions current (bumps the pin and its version comment).
+  # Minor and patch updates only: a major version can change behaviour and is upgraded by hand.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
