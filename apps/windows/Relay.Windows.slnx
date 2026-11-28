@@ -3,6 +3,7 @@
     <Project Path="src/Relay.Cli/Relay.Cli.csproj" />
     <Project Path="src/Relay.Desktop/Relay.Desktop.csproj" />
     <Project Path="src/Relay.Engine/Relay.Engine.csproj" />
+    <Project Path="src/Relay.Setup/Relay.Setup.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Relay.Engine.Tests/Relay.Engine.Tests.csproj" />

@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Relay.Engine\Relay.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Relay.Setup\Relay.Setup.csproj" />
   </ItemGroup>
 
   <ItemGroup>

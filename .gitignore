@@ -96,3 +96,6 @@ tests/acceptance/runs/**/recordings/
 
 # ---- Local tool state (code-analysis MCP) ----
 .serena/
+
+# Installer build output
+packaging/windows/out/

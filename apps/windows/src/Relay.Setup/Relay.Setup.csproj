@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>RelaySetup</AssemblyName>
+    <RootNamespace>Relay.Setup</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>$(MSBuildThisFileDirectory)..\..\..\..\design\brand\logo\derived\relay.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Relay.Engine.Tests" />
+  </ItemGroup>
+
+  <!-- The app to install: a zip of the published Relay desktop app, made by
+       packaging/windows/build-installer.ps1 and passed in as -p:RelayPayload=<path>. -->
+  <ItemGroup Condition="'$(RelayPayload)' != '' And Exists('$(RelayPayload)')">
+    <EmbeddedResource Include="$(RelayPayload)" LogicalName="relay-payload.zip" />
+  </ItemGroup>
+
+</Project>

@@ -143,3 +143,14 @@ Append-only. Each entry states what was done, the evidence, and what is still un
 - Spoken input from a real microphone with cloud STT still needs the owner at the microphone.
 - Local Whisper small / Piper not added yet (allowed by ADR-0009; model downloads need owner approval).
 - Follow-up (background security review): cloud transcripts no longer bypass the mis-hearing guard. Confidence is 1 only when the Windows recognizer heard the same words (case/punctuation ignored), else 0, so consequential steps get a read-back first. 37 .NET tests pass.
+
+---
+
+## 2026-11-29 — Windows installer (code complete; not run)
+
+Owner instruction: build everything end to end, run nothing on the laptop until told (compile + silent unit tests allowed). A Sarvam key was pasted in chat; it was **not** stored or used — the owner stores it with `relay key set sarvam` when testing.
+
+- `apps/windows/src/Relay.Setup` (RelaySetup.exe): per-user install to `%LOCALAPPDATA%\Programs\Relay` with no admin rights, Start-menu shortcut, optional start at sign-in (`--background`), Apps & features entry, in-place update that keeps the working version if the payload is damaged, zip-slip-safe extraction, uninstall that keeps data unless asked (then deletes `%LOCALAPPDATA%\Relay` and `Relay/provider/*` keys), quiet mode with exit codes, self-relaunch from %TEMP% so it can delete itself.
+- `packaging/windows/build-installer.ps1`: self-contained ReadyToRun publish of the desktop app → zip payload → single-file compressed installer + SHA-256.
+- Evidence: solution builds with 0 warnings; 41 silent tests pass (6 installer tests on temp folders with a recording system seam; audio tests excluded by instruction).
+- Unverified: publish script not run (first run downloads .NET runtime packs); no real install/uninstall performed; installer UI not opened; not code-signed.
