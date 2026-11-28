@@ -93,3 +93,6 @@ node_modules/
 *.log
 *.tmp
 tests/acceptance/runs/**/recordings/
+
+# ---- Local tool state (code-analysis MCP) ----
+.serena/

@@ -2,7 +2,7 @@
 
 Validates first, generates second:
   * the theme set equals constraints.themes and every theme has the same roles
-  * every colour is a neutral grey (R == G == B) when constraints.neutralOnly is set
+  * neutral roles (constraints.neutralRoles) are greys (R == G == B); semantic roles carry colour
   * every contrast rule holds (WCAG 2.x ratio) in the themes it applies to
 
 Outputs (design/tokens/generated/):
@@ -73,8 +73,9 @@ def validate(t: dict) -> list[tuple[str, str, str, float, float, bool]]:
         r = roles(t["color"][name])
         if set(r) != base_roles:
             errors.append(f"{name}: role set differs ({sorted(set(r) ^ base_roles)})")
-        if t["constraints"].get("neutralOnly"):
-            for role, value in r.items():
+        neutral = set(t["constraints"].get("neutralRoles", []))
+        if neutral:
+            for role, value in ((k, v) for k, v in r.items() if k in neutral):
                 red, green, blue = rgb(value)
                 if not red == green == blue:
                     errors.append(f"{name}.{role} = {value} is not a neutral grey")
@@ -116,7 +117,12 @@ def stiffness(response: float) -> float:
 
 
 def edge(t: dict) -> dict:
-    return {k: v for k, v in t["edgeLight"].items() if not k.startswith("$")}
+    """Numeric edge-light settings (colours are emitted separately)."""
+    return {k: v for k, v in t["edgeLight"].items() if not k.startswith("$") and k != "colors"}
+
+
+def edge_colors(t: dict) -> list[str]:
+    return list(t["edgeLight"].get("colors", []))
 
 
 def metric_groups(t: dict):
@@ -177,6 +183,7 @@ def kotlin(t: dict) -> str:
     lines.append("    }")
     lines.append("    object EdgeLight {")
     lines += [f"        const val {k} = {v}{'f' if isinstance(v, float) else ''}" for k, v in edge(t).items()]
+    lines.append("        val colors = listOf(" + ", ".join(f"Color(0x{argb(c)})" for c in edge_colors(t)) + ")")
     lines += ["    }", "}", ""]
     return "\n".join(lines)
 
@@ -191,6 +198,9 @@ HC_SYSTEM = {  # role -> WinUI system colour used under Windows contrast themes
     "onPrimary": "SystemColorHighlightTextColor", "primaryPressed": "SystemColorHighlightColor",
     "focusRing": "SystemColorHighlightColor", "disabledContent": "SystemColorGrayTextColor",
     "scrim": "SystemColorWindowColor",
+    # Semantic colours yield to the user's contrast theme; the glyph still carries the meaning.
+    "success": "SystemColorWindowTextColor", "danger": "SystemColorWindowTextColor",
+    "warning": "SystemColorWindowTextColor", "info": "SystemColorHighlightColor",
 }
 
 
@@ -248,6 +258,8 @@ def xaml(t: dict) -> str:
     out.append(f'  <x:Double x:Key="RelayMotionSpringResponse">{sp["response"]}</x:Double>')
     for k, v in edge(t).items():
         out.append(f'  <x:Double x:Key="RelayEdgeLight{camel_upper(k)}">{v}</x:Double>')
+    for i, c in enumerate(edge_colors(t)):
+        out.append(f'  <Color x:Key="RelayEdgeLightColor{i}">#{argb(c)}</Color>')
     out += ["</ResourceDictionary>", ""]
     return "\n".join(out)
 
@@ -303,6 +315,8 @@ def swift(t: dict) -> str:
             f"dampingFraction: {sp['dampingFraction']})",
             "    }", "    public enum EdgeLight {"]
     out += [f"        public static let {k}: Double = {v}" for k, v in edge(t).items()]
+    out.append("        public static let colors: [Color] = [" + ", ".join(
+        f"Color(.sRGB, red: {rgb(c)[0] / 255:.4f}, green: {rgb(c)[1] / 255:.4f}, blue: {rgb(c)[2] / 255:.4f})" for c in edge_colors(t)) + "]")
     out += ["    }", "}", ""]
     return "\n".join(out)
 
@@ -325,6 +339,7 @@ def css(t: dict) -> str:
     out.append("  --relay-font-mono: 'DM Mono', ui-monospace, monospace;")
     out += [f"  --relay-motion-{k}: {v}ms;" for k, v in t["motion"]["duration"].items()]
     out += [f"  --relay-edgeLight-{k}: {v};" for k, v in edge(t).items()]
+    out += [f"  --relay-edgeLight-color-{i}: {c};" for i, c in enumerate(edge_colors(t))]
     out.append("}")
     hc = block(t["color"]["highContrast"], "    ")
     out += ["@media (prefers-contrast: more) {", "  :root {"] + hc + ["  }", "}"]

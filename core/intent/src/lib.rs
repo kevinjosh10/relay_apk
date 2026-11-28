@@ -16,4 +16,4 @@ pub use catalog::{Site, SITES};
 pub use model::{Action, MediaCommand, Plan, VolumeChange};
 pub use parse::parse;
 pub use resolve::{resolve_name, NameMatch};
-pub use validate::validate;
+pub use validate::{normalize_proposal, validate, MAX_PROPOSED_ACTIONS};

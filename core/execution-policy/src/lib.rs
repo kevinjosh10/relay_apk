@@ -92,6 +92,28 @@ pub fn decide(action: &Action, ctx: &PolicyContext) -> Decision {
     }
 }
 
+/// Decide for an action a reasoning model PROPOSED (untrusted). Same rules as [`decide`], plus:
+/// anything that changes content or can lose work needs explicit confirmation showing exactly
+/// what will happen; a model must never type or close things on its own.
+#[must_use]
+pub fn decide_proposed(action: &Action, ctx: &PolicyContext) -> Decision {
+    match decide(action, ctx) {
+        Decision::Allow if risk_of(action) >= Risk::Reversible => Decision::Confirm { prompt: proposed_prompt(action) },
+        other => other,
+    }
+}
+
+fn proposed_prompt(action: &Action) -> String {
+    match action {
+        Action::TypeText { text } => {
+            let shown: String = text.chars().take(160).collect();
+            let more = if text.chars().count() > 160 { "\u{2026}" } else { "" };
+            format!("Type this: \u{201c}{shown}{more}\u{201d}?")
+        }
+        other => confirm_prompt(other),
+    }
+}
+
 fn confirm_prompt(action: &Action) -> String {
     match action {
         Action::CloseApp { app } => format!("Close {app}? If anything is unsaved, it will ask you first."),
@@ -159,6 +181,17 @@ mod tests {
             Decision::Deny { reason } => assert!(reason.contains("Windows key"), "{reason}"),
             other => panic!("expected deny, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn model_proposed_typing_always_needs_confirmation_with_the_exact_text() {
+        let typed = Action::TypeText { text: "Dear team, running late".into() };
+        assert_eq!(decide(&typed, &ASSIST_FINAL), Decision::Allow);
+        match decide_proposed(&typed, &ASSIST_FINAL) {
+            Decision::Confirm { prompt } => assert!(prompt.contains("Dear team, running late"), "{prompt}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(decide_proposed(&Action::OpenApp { app: "Calculator".into() }, &ASSIST_FINAL), Decision::Allow);
     }
 
     #[test]

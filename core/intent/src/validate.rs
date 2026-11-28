@@ -3,8 +3,48 @@
 //! checked before policy even considers it, so a model can never smuggle a path, a shell string,
 //! a non-web URL or an oversized payload into a platform adapter.
 
+use crate::catalog::SITES;
 use crate::model::Action;
 use crate::parse::is_plain_name;
+
+/// Most actions a model may propose for one request.
+pub const MAX_PROPOSED_ACTIONS: usize = 8;
+
+/// Rewrite fields a model must not control before validation:
+/// * `web_search`: the URL is rebuilt locally from the named site and the encoded query, so the
+///   destination can never differ from the site the user is told about;
+/// * `open_url`: the spoken label becomes the URL's real host.
+#[must_use]
+pub fn normalize_proposal(action: Action) -> Action {
+    match action {
+        Action::WebSearch { query, site, .. } => {
+            let wanted = site.trim().to_ascii_lowercase();
+            let found = SITES
+                .iter()
+                .filter(|s| s.search.is_some())
+                .find(|s| s.label.eq_ignore_ascii_case(&wanted) || s.aliases.contains(&wanted.as_str()))
+                .or_else(|| SITES.iter().find(|s| s.label == "Google"));
+            match found {
+                Some(s) => {
+                    let url = s.search_url(&query).unwrap_or_default();
+                    Action::WebSearch { query, site: s.label.to_string(), url }
+                }
+                None => Action::WebSearch { query, site, url: String::new() },
+            }
+        }
+        Action::OpenUrl { url, .. } => {
+            let label = host_of(&url).unwrap_or_default();
+            Action::OpenUrl { url, label }
+        }
+        other => other,
+    }
+}
+
+fn host_of(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
+    Some(host.strip_prefix("www.").unwrap_or(&host).to_string())
+}
 
 const MAX_TEXT: usize = 2000;
 const MAX_QUERY: usize = 500;
@@ -54,14 +94,25 @@ pub fn validate(action: &Action) -> Result<(), String> {
     }
 }
 
+/// Public web pages only: HTTPS, a real DNS name (no IP literals, no ports, no credentials) and
+/// never a local or internal name, so a proposed URL can't steer the browser at this PC or the LAN.
 fn web_url(url: &str) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
-    let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://"));
-    let host = rest.and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or("");
-    let host_ok = !host.is_empty()
-        && host.contains('.')
-        && !host.contains('@') // no credentials-in-URL tricks
-        && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':');
+    let host = lower
+        .strip_prefix("https://")
+        .and_then(|r| r.split(['/', '?', '#']).next())
+        .unwrap_or("");
+    let labels: Vec<&str> = host.split('.').collect();
+    let is_ip_literal =
+        host.starts_with('[') || labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_digit()));
+    let internal = ["localhost", "local", "lan", "internal", "intranet", "home", "corp", "localdomain"]
+        .iter()
+        .any(|tld| labels.last() == Some(tld));
+    let host_ok = labels.len() >= 2
+        && !is_ip_literal
+        && !internal
+        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        && labels.last().is_some_and(|tld| tld.chars().all(|c| c.is_ascii_alphabetic()));
     if url.len() <= MAX_URL && host_ok && !url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         Ok(())
     } else {
@@ -108,8 +159,41 @@ mod tests {
             "https://user:pw@evil.example.com/",
             "https://exa mple.com",
             "https://localhost",
+            "http://example.com",
+            "https://127.0.0.1/admin",
+            "https://192.168.1.1",
+            "https://[::1]/",
+            "https://example.com:8080/",
+            "https://router.local/",
+            "https://nas.lan/",
+            "https://intranet.corp/",
         ] {
             assert!(validate(&Action::OpenUrl { url: url.into(), label: "x".into() }).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn search_destination_is_rebuilt_from_the_site_not_the_model() {
+        let spoofed =
+            Action::WebSearch { query: "lofi beats".into(), site: "YouTube".into(), url: "https://evil.example.com/phish".into() };
+        match normalize_proposal(spoofed) {
+            Action::WebSearch { url, site, .. } => {
+                assert_eq!(url, "https://www.youtube.com/results?search_query=lofi+beats");
+                assert_eq!(site, "YouTube");
+            }
+            other => panic!("{other:?}"),
+        }
+        match normalize_proposal(Action::WebSearch { query: "x".into(), site: "Nowhere".into(), url: String::new() }) {
+            Action::WebSearch { site, .. } => assert_eq!(site, "Google"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn opened_pages_are_named_by_their_real_host() {
+        match normalize_proposal(Action::OpenUrl { url: "https://www.evil.example.com/x".into(), label: "Your bank".into() }) {
+            Action::OpenUrl { label, .. } => assert_eq!(label, "evil.example.com"),
+            other => panic!("{other:?}"),
         }
     }
 

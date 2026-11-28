@@ -13,8 +13,8 @@
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use relay_intent::{parse, resolve_name, validate, Action};
-use relay_policy::{decide, risk_of, Autonomy, Decision, PolicyContext, Risk};
+use relay_intent::{normalize_proposal, parse, resolve_name, validate, Action, MAX_PROPOSED_ACTIONS};
+use relay_policy::{decide, decide_proposed, risk_of, Autonomy, Decision, PolicyContext, Risk};
 use relay_voice::{step, Event, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -119,11 +119,15 @@ fn dispatch(request: &str) -> Result<Value, (&'static str, String)> {
             let ctx = PolicyContext { autonomy, transcript_final: is_final };
             let mut steps = Vec::new();
             let mut rejected = Vec::new();
-            for raw in actions {
+            if actions.len() > MAX_PROPOSED_ACTIONS {
+                rejected.push(format!("{} actions proposed; only the first {MAX_PROPOSED_ACTIONS} are considered", actions.len()));
+            }
+            for raw in actions.into_iter().take(MAX_PROPOSED_ACTIONS) {
                 match serde_json::from_value::<Action>(raw) {
                     Ok(action) => {
+                        let action = normalize_proposal(action);
                         let decision = match validate(&action) {
-                            Ok(()) => decide(&action, &ctx),
+                            Ok(()) => decide_proposed(&action, &ctx),
                             Err(reason) => Decision::Deny { reason },
                         };
                         steps.push(PlannedStep { describe: action.describe(), risk: risk_of(&action), decision, action });
@@ -244,6 +248,11 @@ mod tests {
         assert_eq!(steps[0]["decision"]["decision"], "allow");
         assert_eq!(steps[1]["decision"]["decision"], "deny");
         assert_eq!(steps[2]["decision"]["decision"], "confirm");
+        let typed = call(json!({ "op": "decide", "final": true, "actions": [{ "kind": "type_text", "text": "hi" }] }));
+        assert_eq!(typed["result"]["steps"][0]["decision"]["decision"], "confirm");
+        let many: Vec<Value> = (0..12).map(|_| json!({ "kind": "tell_time" })).collect();
+        let capped = call(json!({ "op": "decide", "final": true, "actions": many }));
+        assert_eq!(capped["result"]["steps"].as_array().expect("steps").len(), 8);
         assert_eq!(r["result"]["rejected"].as_array().expect("rejected").len(), 1);
         assert_eq!(r["result"]["needs_confirmation"], true);
     }
