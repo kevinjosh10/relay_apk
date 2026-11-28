@@ -118,3 +118,27 @@ Append-only. Each entry states what was done, the evidence, and what is still un
 - Multi-step through the desktop app via UI Automation: "open calculator, then search youtube for relaxing piano and turn the volume down a little" → 3 steps, each verified (Calculator window seen; YouTube results title seen; volume 0.32→0.22 read back); notch showed 1/3, 2/3, 3/3 with a card per step.
 - Bug found and fixed: a command typed while Relay was still speaking was dropped; it is now queued and runs next. (Volume restored to 0.32 afterwards; test Calculator closed via the notch's Yes.)
 - Security review (second pass) fixed: model-proposed text longer than its read-back is refused and line breaks are shown; model-proposed websites outside the known-site catalog need confirmation by real host; denylist adds .arpa/.test/.example/.invalid/.onion and wildcard-DNS services. 63 Rust tests, 21 .NET tests pass.
+
+---
+
+## 2026-11-28 — Cloud-only reasoning; Whisper and Sarvam keys for speech and chat; two more security passes
+
+**Owner decision** (resolves the pending directive conflict): "Cloud only, no models. Piper and Whisper are fine, small ones, not our own downloaded LLMs. Make sure it works with Whisper and Sarvam keys." Recorded as ADR-0009 and PRODUCT_SPEC Addendum D. Features 35 and 40 dropped; Ollama removed from the provider catalog.
+
+**Done**
+
+- Contracts read from official docs: Sarvam `POST /speech-to-text` (multipart, `api-subscription-key`, saaras:v4, mode, language_code), `POST /text-to-speech` (JSON, `language_code`, bulbul:v3 speakers, base64 WAV in `audios`, 2,500 chars), `POST /v2/chat/completions`; OpenAI `/audio/transcriptions` and `/audio/speech` (whisper-1 deprecated, shutdown announced for 2027-02-26).
+- Windows engine: `SpeechService` (OpenAI-compatible + Sarvam STT/TTS, per-utterance audio captured by the Windows recognizer as endpointer, interruptible WAV playback, Windows voice/recognizer fallback), Sarvam reasoning provider (one-token chat as its connection test), shared `EndpointPolicy` so "Allow cloud providers" gates speech and reasoning alike. CLI `relay speech …`; desktop API setup rows 01/02 now choose provider, model, voice, language and run a real test.
+- Security (background reviews): known sites became an exact allowlist of catalog pages (closes `/amp/`, `btnI`, double-encoded redirector bypasses); the command queue no longer fails open (yes/no never queued, stop clears it, replay only when idle and still listening).
+
+**Evidence**
+
+- Rust: 63 tests pass, clippy -D warnings clean. .NET: 0 warnings, 32 tests pass (contract tests for each request/response shape, cloud-off sends nothing, key never echoed in errors, WAV duration incl. streamed placeholder sizes, recognizer hands over utterance audio, playback stops within 1 s).
+- Bug found by test and fixed: `SoundPlayer.Stop()` did not interrupt `PlaySync()` (stop took 19.4 s); playback is now asynchronous with a header-derived wait.
+- Live through the owner's OpenAI-compatible gateway (127.0.0.1:31415, key in Credential Manager): `relay speech test stt` → recognizer-captured recording of "Open the calculator and tell me the time." transcribed exactly (1,422 ms); `relay speech test tts` → WAV voice returned and played (3,716 ms); `relay say "what time is it"` answered with the cloud voice; voice set to Sarvam with no key → logged reason and spoke with the Windows voice. Same two tests pressed through UI Automation in the desktop app: both results shown in the window.
+
+**Unverified / limits**
+
+- Sarvam (speech and chat) not yet run with a real Sarvam key; api.openai.com not run directly (only via the gateway). Needs the owner's keys: `relay key set sarvam`, `relay key set openai`.
+- Spoken input from a real microphone with cloud STT still needs the owner at the microphone.
+- Local Whisper small / Piper not added yet (allowed by ADR-0009; model downloads need owner approval).

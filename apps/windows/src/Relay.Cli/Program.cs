@@ -26,6 +26,7 @@ try
         "apps" => Apps(rest),
         "key" => Key(args.Skip(1).ToArray()),
         "ai" => await Ai(args.Skip(1).ToArray()),
+        "speech" => await SpeechCommand(args.Skip(1).ToArray()),
         "doctor" => await Doctor(),
         _ => Help(),
     };
@@ -48,6 +49,9 @@ static int Help()
           relay apps [filter]     installed apps Relay can open
           relay key set|status|remove <provider>        API keys in Windows Credential Manager
           relay ai status | test <provider> | use <provider> <model> [--cloud] [--url <base>]
+          relay speech status | use stt|tts <provider> [--model m] [--voice v] [--lang l] [--url u]
+          relay speech test stt|tts      real round trip with the chosen speech provider
+          relay speech say "<words>"     speak with the chosen voice (cloud voice falls back to Windows)
           relay doctor            check speech, microphone, hotkey and storage
         """);
     return 0;
@@ -62,12 +66,14 @@ static async Task<int> Say(string utterance, bool speakAloud)
     }
     var core = new RelayCore();
     var apps = new AppCatalog();
-    var reasoning = new ReasoningService(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, ReasoningService.DefaultSettingsPath);
+    var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+    var reasoning = new ReasoningService(http, ReasoningService.DefaultSettingsPath);
+    var speech = new SpeechService(http, SpeechService.DefaultSettingsPath, () => reasoning.Settings.AllowCloud);
     var executor = new ActionExecutor(core, apps, reasoning);
     using var voice = new SpeechOutput();
     using var earcons = new Earcons { Enabled = speakAloud };
     Func<string, CancellationToken, Task> speak = speakAloud
-        ? async (text, ct) => { using CancellationTokenRegistration _ = ct.Register(voice.StopAll); await voice.SpeakAsync(text); }
+        ? async (text, ct) => { using CancellationTokenRegistration _ = ct.Register(voice.StopAll); await Speaker.SpeakAsync(speech, voice, text, Console.WriteLine, ct); }
         : (_, _) => Task.CompletedTask;
     var planner = new ModelPlanner(reasoning, core, apps);
     Assistant? assistant = null;
@@ -232,6 +238,80 @@ static async Task<int> Ai(string[] a)
             return 0;
         default:
             Console.Error.WriteLine("Usage: relay ai status | test <provider> [--cloud] [--url <base>] | use <provider> <model> [--cloud] [--url <base>]");
+            return 2;
+    }
+}
+
+static async Task<int> SpeechCommand(string[] a)
+{
+    var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+    var reasoning = new ReasoningService(http, ReasoningService.DefaultSettingsPath);
+    var speech = new SpeechService(http, SpeechService.DefaultSettingsPath, () => reasoning.Settings.AllowCloud);
+    string? Flag(string name) => Array.IndexOf(a, name) is int i and >= 0 && i + 1 < a.Length ? a[i + 1] : null;
+    SpeechKind? Kind(int i) => a.Length > i ? a[i] switch { "stt" => SpeechKind.Stt, "tts" => SpeechKind.Tts, _ => null } : null;
+    string sub = a.Length > 0 ? a[0] : "status";
+    switch (sub)
+    {
+        case "status":
+            Console.WriteLine(SpeechService.Describe(speech.Settings) + $"; cloud allowed: {reasoning.Settings.AllowCloud}");
+            foreach (SpeechKind k in new[] { SpeechKind.Stt, SpeechKind.Tts })
+            {
+                Console.WriteLine($"  {k}: " + (speech.IsReady(k, out string why) ? "ready" : why));
+            }
+            Console.WriteLine("providers: " + string.Join(", ", SpeechService.Catalog.Select(p => p.Id)));
+            return 0;
+        case "use" when Kind(1) is { } kind && a.Length > 2:
+        {
+            if (SpeechService.Find(a[2]) is null)
+            {
+                Console.Error.WriteLine($"Unknown speech provider {a[2]}.");
+                return 2;
+            }
+            SpeechSettings cur = speech.Settings;
+            SpeechSettings next = kind == SpeechKind.Stt
+                ? cur with { SttProvider = a[2], SttModel = Flag("--model"), SttLanguage = Flag("--lang") }
+                : cur with { TtsProvider = a[2], TtsModel = Flag("--model"), TtsVoice = Flag("--voice"), TtsLanguage = Flag("--lang") };
+            if (Flag("--url") is { } url)
+            {
+                next = next with { CustomBaseUrl = url };
+            }
+            speech.Save(next);
+            Console.WriteLine(SpeechService.Describe(next));
+            Console.WriteLine(speech.IsReady(kind, out string reason) ? "ready" : reason);
+            return 0;
+        }
+        case "test" when Kind(1) is { } kind:
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            SpeechResult r = await speech.TestAsync(kind, CancellationToken.None);
+            Console.WriteLine($"{r.Message}  [{sw.ElapsedMilliseconds} ms]");
+            if (r.Audio is { } clips)
+            {
+                Console.WriteLine($"  {clips.Count} WAV clip(s), {clips.Sum(c => c.Length)} bytes; playing…");
+                using var output = new SpeechOutput();
+                await output.PlayAsync(clips);
+            }
+            return r.Ok ? 0 : 1;
+        }
+        case "say" when a.Length > 1:
+        {
+            string text = string.Join(' ', a.Skip(1));
+            using var output = new SpeechOutput();
+            if (speech.IsCloud(SpeechKind.Tts))
+            {
+                SpeechResult r = await speech.SynthesizeAsync(text, CancellationToken.None);
+                if (r.Ok)
+                {
+                    await output.PlayAsync(r.Audio!);
+                    return 0;
+                }
+                Console.Error.WriteLine($"{r.Message} Using the Windows voice.");
+            }
+            await output.SpeakAsync(text);
+            return 0;
+        }
+        default:
+            Console.Error.WriteLine("Usage: relay speech status | use stt|tts <provider> [--model m] [--voice v] [--lang l] [--url u] | test stt|tts | say \"<words>\"");
             return 2;
     }
 }

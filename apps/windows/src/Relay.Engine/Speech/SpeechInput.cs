@@ -5,9 +5,10 @@ using System.Threading.Channels;
 namespace Relay.Engine.Speech;
 
 /// <summary>A finalized utterance from the recognizer.</summary>
-/// <param name="Text">What was heard.</param>
+/// <param name="Text">What the Windows recognizer heard (empty when it could not tell).</param>
 /// <param name="Confidence">Recognizer confidence, 0–1.</param>
-public sealed record HeardUtterance(string Text, float Confidence);
+/// <param name="Audio">The utterance as WAV, only when <see cref="SpeechInput.CaptureAudio"/> is on.</param>
+public sealed record HeardUtterance(string Text, float Confidence, byte[]? Audio = null);
 
 /// <summary>
 /// Offline speech recognition through the Windows desktop recognizer (SAPI, en-US on this
@@ -24,7 +25,22 @@ public sealed class SpeechInput : IDisposable
     private DateTime _ignoreUntil = DateTime.MinValue;
     private bool _running;
 
+    /// <summary>Shortest audio worth sending to a cloud transcriber (shorter is a click or a breath).</summary>
+    private static readonly TimeSpan MinUtterance = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>
+    /// On when a cloud transcriber is chosen: the recognizer then only finds where each utterance
+    /// starts and ends, and the audio of every utterance (recognized or not) is handed over.
+    /// </summary>
+    public bool CaptureAudio { get; set; }
+
     public SpeechInput(IEnumerable<string> appNames, CultureInfo? culture = null)
+        : this(appNames, e => e.SetInputToDefaultAudioDevice(), culture)
+    {
+    }
+
+    /// <summary>Tests feed recorded audio instead of the microphone.</summary>
+    internal SpeechInput(IEnumerable<string> appNames, Action<SpeechRecognitionEngine> setInput, CultureInfo? culture = null)
     {
         _engine = new SpeechRecognitionEngine(culture ?? new CultureInfo("en-US"));
         _engine.LoadGrammar(new DictationGrammar { Name = "dictation" });
@@ -35,12 +51,20 @@ public sealed class SpeechInput : IDisposable
             command.Append(new Choices(names));
             _engine.LoadGrammar(new Grammar(command) { Name = "apps", Priority = 1 });
         }
-        _engine.SetInputToDefaultAudioDevice();
+        setInput(_engine);
         _engine.SpeechDetected += (_, _) => SpeechStarted?.Invoke();
         // Real microphone level (0–100 from the recognizer), for level meters. Never synthesized.
         _engine.AudioLevelUpdated += (_, e) => { if (!_muted) AudioLevel?.Invoke(e.AudioLevel / 100f); };
         _engine.SpeechRecognized += OnRecognized;
-        _engine.SpeechRecognitionRejected += (_, _) => Unclear?.Invoke();
+        _engine.SpeechRecognitionRejected += (_, e) =>
+        {
+            if (CaptureAudio && Capture(e.Result) is { } wav)
+            {
+                _heard.Writer.TryWrite(new HeardUtterance(string.Empty, 0f, wav));
+                return;
+            }
+            Unclear?.Invoke();
+        };
     }
 
     /// <summary>The user started talking (for barge-in and the "listening" indicator).</summary>
@@ -91,7 +115,19 @@ public sealed class SpeechInput : IDisposable
         {
             return;
         }
-        _heard.Writer.TryWrite(new HeardUtterance(e.Result.Text, e.Result.Confidence));
+        byte[]? wav = CaptureAudio ? Capture(e.Result) : null;
+        _heard.Writer.TryWrite(new HeardUtterance(e.Result.Text, e.Result.Confidence, wav));
+    }
+
+    private byte[]? Capture(RecognitionResult? result)
+    {
+        if (_muted || DateTime.UtcNow < _ignoreUntil || result?.Audio is not { } audio || audio.Duration < MinUtterance)
+        {
+            return null;
+        }
+        using var ms = new MemoryStream();
+        audio.WriteToWaveStream(ms);
+        return ms.ToArray();
     }
 
     public void Dispose()

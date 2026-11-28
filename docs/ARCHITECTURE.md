@@ -22,7 +22,7 @@ flowchart TB
       EXE["Action dispatch<br/>semantic first, input simulation last"]
       SEC["Secure storage<br/>Keystore · DPAPI/CredMan · Keychain"]
       DB["Local SQLite<br/>Room · Microsoft.Data.Sqlite · GRDB"]
-      LI["Local inference<br/>whisper.cpp · sherpa-onnx · llama.cpp"]
+      LI["Local speech<br/>platform STT/TTS · later Whisper small / Piper<br/>(no local LLM, ADR-0009)"]
     end
     CORE["relay-core (Rust, in-process)<br/>voice state machine · intent · delta · policy<br/>memory model · workflows · provider routing · mesh · sync"]
   end

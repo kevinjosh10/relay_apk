@@ -1041,6 +1041,10 @@ Given by the owner during Phase 1a; it refines §31–34 and takes precedence wh
   - Laptop/desktop: **Ctrl + Alt + Space** toggles always-on listening the same way and opens a **palette at the top of the screen** (Spotlight-style).
   - Always-on stays on until the user toggles it off; it is always visibly indicated.
 
+## Addendum D — Cloud-only reasoning (owner decision, 2026-11-28)
+
+Resolves the conflict between the hardware-independence directive and §25/§35/§40: reasoning uses only bring-your-own-key cloud providers; Relay bundles, downloads and hosts no language model (Ollama, llama.cpp, GGUF and distributed local inference are out). Platform speech stays the offline default; small local speech models (Whisper small, Piper) are allowed; OpenAI (Whisper) and Sarvam keys must work for speech and chat. See ADR-0009.
+
 ## Addendum B — Offline-first
 
 Relay must be offline-first, not merely offline-compatible. Every Android, Windows and macOS installation must independently support local speech recognition, speech synthesis, reasoning, screen interpretation, Delta detection, intent resolution, memory and authorized execution without requiring internet connectivity, cloud authentication, API credentials or another device. Bundle an appropriate bootstrap runtime and provide an accessible downloadable model manager. Implement hardware-aware model selection, automatic cloud-to-local fallback, strict local-only privacy mode and seamless context preservation. Validate offline operation by disabling all network interfaces and executing the applicable acceptance tests. Never silently use cloud services in offline mode. Explicitly distinguish locally executable tasks from external services that inherently require connectivity.

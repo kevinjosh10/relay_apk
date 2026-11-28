@@ -36,7 +36,7 @@
         <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="SHORTCUT" />
         <TextBlock x:Name="FactShortcut" Grid.Row="1" Grid.Column="1" Style="{StaticResource Label}" Foreground="{StaticResource Ink}" />
         <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="SPEECH" />
-        <TextBlock x:Name="FactSpeech" Grid.Row="2" Grid.Column="1" Style="{StaticResource Label}" Foreground="{StaticResource Ink}" />
+        <TextBlock x:Name="FactSpeech" Grid.Row="2" Grid.Column="1" Style="{StaticResource Label}" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" />
         <TextBlock Grid.Row="3" Style="{StaticResource Label}" Text="QUESTIONS" />
         <TextBlock x:Name="FactQuestions" Grid.Row="3" Grid.Column="1" Style="{StaticResource Label}" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" />
       </Grid>
@@ -89,6 +89,7 @@
               <StackPanel Grid.Column="1">
                 <TextBlock Text="Speech to text" FontSize="26" />
                 <TextBlock x:Name="SttStatus" Style="{StaticResource Label}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                <StackPanel x:Name="SttControls" Margin="0,16,0,0" />
               </StackPanel>
             </Grid>
             <Border Height="1" Background="{StaticResource Divider}" />
@@ -98,6 +99,7 @@
               <StackPanel Grid.Column="1">
                 <TextBlock Text="Text to speech" FontSize="26" />
                 <TextBlock x:Name="TtsStatus" Style="{StaticResource Label}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                <StackPanel x:Name="TtsControls" Margin="0,16,0,0" />
               </StackPanel>
             </Grid>
             <Border Height="1" Background="{StaticResource Divider}" />
@@ -132,7 +134,7 @@
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
                   <CheckBox x:Name="AllowCloud" VerticalAlignment="Center" Foreground="{StaticResource Ink}" Checked="OnCloudChanged"
                             Unchecked="OnCloudChanged" AutomationProperties.AutomationId="AllowCloud"
-                            Content="Allow cloud providers (sends your questions to the provider you choose)" />
+                            Content="Allow cloud providers (sends your questions, and speech when chosen above, to the providers you pick)" />
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">

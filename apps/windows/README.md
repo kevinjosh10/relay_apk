@@ -1,6 +1,6 @@
 # apps/windows
 
-**Windows engine (C#, .NET 10).** The part of Relay that acts on Windows: hotkey, offline speech in and out, installed-app launching, window switching and closing, typing, verified volume, media keys, history and API-key storage. It embeds the shared Rust core (`relay_core.dll`) for parsing, policy and the voice state machine. The desktop UI (top palette, History, API setup screens) comes later and will drive this same engine.
+**Windows engine (C#, .NET 10).** The part of Relay that acts on Windows: hotkey, offline speech in and out (Windows) plus optional cloud speech (OpenAI-compatible Whisper/TTS, Sarvam), installed-app launching, window switching and closing, typing, verified volume, media keys, history and API-key storage. It embeds the shared Rust core (`relay_core.dll`) for parsing, policy and the voice state machine. The desktop UI (top palette, History, API setup screens) comes later and will drive this same engine.
 
 - Owning phase: 1d onward (engine landed early at the owner's request)
 - Status: engine works end to end on the dev machine via the `relay` CLI (see `docs/PROGRESS.md`). No desktop UI or installer yet.
@@ -23,6 +23,9 @@ apps/windows/src/Relay.Cli/bin/Debug/net10.0-windows/win-x64/relay.exe doctor
 | `relay history [n]` | what Relay did, newest first, with observed outcomes |
 | `relay apps [filter]` | installed apps Relay may open |
 | `relay key set|status|remove <provider>` | API keys in Windows Credential Manager (input hidden, shown masked) |
+| `relay ai status / test <provider> / use <provider> <model>` | reasoning provider (cloud only, ADR-0009): OpenAI, Anthropic, Gemini, Groq, OpenRouter, DeepSeek, Cerebras, Sarvam, custom gateway |
+| `relay speech status / use stt|tts <provider> [--model] [--voice] [--lang] [--url]` | speech to text and voice: `windows` (default, offline), `openai`, `sarvam`, `custom` |
+| `relay speech test stt|tts` | real round trip with the chosen speech provider (STT test goes through the Windows recognizer, as live listening does) |
 | `relay doctor` | checks core, speech, voices, apps, hotkey, audio, history |
 
 ## What it does today

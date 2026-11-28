@@ -10,8 +10,14 @@ namespace Relay.Engine.Providers;
 /// <summary>Wire protocol a reasoning provider speaks.</summary>
 public enum ReasoningProtocol { OpenAiCompatible, Anthropic }
 
-/// <summary>A reasoning provider Relay knows how to call. Model ids are never assumed: they are listed from the provider.</summary>
-public sealed record ProviderInfo(string Id, string Name, ReasoningProtocol Protocol, string BaseUrl, bool NeedsKey, bool IsLocal);
+/// <summary>
+/// A reasoning provider Relay knows how to call. Model ids are listed from the provider; only a
+/// provider without a model-list endpoint carries <paramref name="DocumentedModels"/>, copied from
+/// its API reference, and its connection test is a real one-token chat call instead.
+/// </summary>
+public sealed record ProviderInfo(
+    string Id, string Name, ReasoningProtocol Protocol, string BaseUrl, bool NeedsKey, bool IsLocal,
+    IReadOnlyList<string>? DocumentedModels = null);
 
 /// <summary>The user's choice for answering questions. Keys live in Credential Manager, never here.</summary>
 public sealed record ReasoningSettings
@@ -28,9 +34,10 @@ public sealed record ReasoningSettings
 public sealed record ProviderResult(bool Ok, string Message, IReadOnlyList<string> Models);
 
 /// <summary>
-/// Reasoning providers through their documented HTTP APIs. Only two protocols are implemented
-/// because they cover the list: OpenAI-compatible chat completions (OpenAI, Groq, OpenRouter,
-/// DeepSeek, Cerebras, Gemini's OpenAI endpoint, Ollama, custom) and Anthropic Messages.
+/// Reasoning providers through their documented HTTP APIs. Reasoning is cloud-only (ADR-0009):
+/// Relay runs no language model of its own. Two protocols cover the list: OpenAI-compatible chat
+/// completions (OpenAI, Groq, OpenRouter, DeepSeek, Cerebras, Gemini's OpenAI endpoint, Sarvam,
+/// custom gateways) and Anthropic Messages.
 /// </summary>
 public sealed class ReasoningService(HttpClient http, string settingsPath)
 {
@@ -43,7 +50,10 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
         new("openrouter", "OpenRouter", ReasoningProtocol.OpenAiCompatible, "https://openrouter.ai/api/v1", true, false),
         new("deepseek", "DeepSeek", ReasoningProtocol.OpenAiCompatible, "https://api.deepseek.com/v1", true, false),
         new("cerebras", "Cerebras", ReasoningProtocol.OpenAiCompatible, "https://api.cerebras.ai/v1", true, false),
-        new("ollama", "Ollama (this computer)", ReasoningProtocol.OpenAiCompatible, "http://localhost:11434/v1", false, true),
+        // Sarvam chat completions v2 (docs.sarvam.ai/api-reference/chat/chat-completions-v2). No
+        // model-list endpoint is documented, so the documented, generally available ids are used.
+        new("sarvam", "Sarvam AI", ReasoningProtocol.OpenAiCompatible, "https://api.sarvam.ai/v2", true, false,
+            ["sarvam-105b", "sarvam-105b-conversations", "glm5.3", "glm5.3-flash", "gemma4"]),
         new("custom", "Custom OpenAI-compatible", ReasoningProtocol.OpenAiCompatible, "", true, false),
     ];
 
@@ -107,6 +117,10 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
         {
             return new ProviderResult(false, $"Add your {p.Name} key first.", []);
         }
+        if (p.DocumentedModels is { Count: > 0 } documented)
+        {
+            return await PingAsync(p, baseUri!, key, documented, ct);
+        }
         using var req = new HttpRequestMessage(HttpMethod.Get, Combine(baseUri!, "models"));
         Authorize(req, p, key);
         try
@@ -135,6 +149,35 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
         }
     }
 
+    private async Task<ProviderResult> PingAsync(ProviderInfo p, Uri baseUri, string? key, IReadOnlyList<string> models, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, Combine(baseUri, "chat/completions"))
+        {
+            Content = JsonContent.Create(new JsonObject
+            {
+                ["model"] = models[0],
+                ["max_tokens"] = 16,
+                ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "Reply with: ok" }),
+            }),
+        };
+        Authorize(req, p, key);
+        try
+        {
+            using HttpResponseMessage res = await http.SendAsync(req, ct);
+            return res.IsSuccessStatusCode
+                ? new ProviderResult(true, $"Connected to {p.Name} ({models[0]} answered). Models from its API reference:", models)
+                : new ProviderResult(false, Explain(res.StatusCode, p), []);
+        }
+        catch (HttpRequestException e)
+        {
+            return new ProviderResult(false, $"Couldn't reach {p.Name}: {e.Message}", []);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new ProviderResult(false, $"{p.Name} took too long to answer.", []);
+        }
+    }
+
     /// <summary>Answer a spoken question in one or two sentences.</summary>
     public Task<ProviderResult> AskAsync(string question, CancellationToken ct) => ChatAsync(SpokenAnswerPrompt, question, 300, ct);
 
@@ -147,6 +190,10 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
         }
         ProviderInfo p = Find(Settings.ProviderId)!;
         TryGetEndpoint(p, Settings, out Uri? baseUri, out _);
+        if (p.Id == "sarvam")
+        {
+            maxTokens = Math.Max(maxTokens, 1024); // Sarvam counts reasoning tokens inside max_tokens
+        }
         string? key = p.NeedsKey ? CredentialStore.Read(p.Id) : null;
 
         using HttpRequestMessage req = p.Protocol == ReasoningProtocol.Anthropic
@@ -201,32 +248,10 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
     /// Resolve the base URL and apply the privacy and safety rules: cloud providers only when the
     /// user allowed cloud; custom endpoints must use HTTPS unless they point at this computer.
     /// </summary>
-    internal static bool TryGetEndpoint(ProviderInfo p, ReasoningSettings s, out Uri? baseUri, out string reason)
-    {
-        string raw = p.Id == "custom" ? s.CustomBaseUrl ?? string.Empty : p.BaseUrl;
-        if (!Uri.TryCreate(raw.TrimEnd('/'), UriKind.Absolute, out baseUri)
-            || (baseUri.Scheme != Uri.UriSchemeHttps && baseUri.Scheme != Uri.UriSchemeHttp))
-        {
-            reason = "Enter a full address starting with https://.";
-            baseUri = null;
-            return false;
-        }
-        bool local = baseUri.IsLoopback;
-        if (baseUri.Scheme == Uri.UriSchemeHttp && !local)
-        {
-            reason = "Only https:// addresses are allowed, except for this computer.";
-            return false;
-        }
-        if (!local && !s.AllowCloud)
-        {
-            reason = "Cloud providers are off. Turn on “Allow cloud providers” in API setup to use one.";
-            return false;
-        }
-        reason = string.Empty;
-        return true;
-    }
+    internal static bool TryGetEndpoint(ProviderInfo p, ReasoningSettings s, out Uri? baseUri, out string reason) =>
+        EndpointPolicy.TryResolve(p.Id == "custom" ? s.CustomBaseUrl : p.BaseUrl, s.AllowCloud, out baseUri, out reason);
 
-    private static Uri Combine(Uri baseUri, string path) => new($"{baseUri.AbsoluteUri.TrimEnd('/')}/{path}");
+    private static Uri Combine(Uri baseUri, string path) => EndpointPolicy.Combine(baseUri, path);
 
     private static void Authorize(HttpRequestMessage req, ProviderInfo p, string? key)
     {
@@ -242,6 +267,10 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
         else
         {
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            if (p.Id == "sarvam")
+            {
+                req.Headers.Add("api-subscription-key", key); // Sarvam's documented header
+            }
         }
     }
 

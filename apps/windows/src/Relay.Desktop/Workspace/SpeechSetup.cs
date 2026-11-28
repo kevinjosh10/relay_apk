@@ -1,0 +1,185 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using Relay.Engine.Data;
+using Relay.Engine.Hosting;
+using Relay.Engine.Speech;
+
+namespace Relay.Desktop.Workspace;
+
+/// <summary>
+/// API setup rows for speech to text and the voice: provider chips, optional model / voice /
+/// language / address, and a real round-trip test. Every control saves to the engine at once.
+/// Keys are shared with "Answering questions" (one OpenAI or Sarvam key covers both).
+/// </summary>
+internal sealed class SpeechSetup
+{
+    private readonly RelayHost _host;
+    private readonly SpeechKind _kind;
+    private readonly FrameworkElement _owner;
+    private readonly TextBlock _status;
+    private readonly StackPanel _fields = new() { Margin = new Thickness(0, 4, 0, 0) };
+    private readonly TextBox _model = new();
+    private readonly TextBox _voice = new();
+    private readonly TextBox _language = new();
+    private readonly TextBox _address = new();
+    private readonly StackPanel _voiceRow;
+    private readonly StackPanel _addressRow;
+    private readonly TextBlock _privacy;
+    private readonly TextBlock _result;
+    private readonly Button _test;
+    private readonly WrapPanel _chips = new() { Margin = new Thickness(0, 0, 0, 12) };
+
+    /// <summary>A speech choice was saved (the window refreshes its summary).</summary>
+    public event Action? Changed;
+
+    public SpeechSetup(RelayHost host, SpeechKind kind, StackPanel container, TextBlock status, FrameworkElement owner)
+    {
+        _host = host;
+        _kind = kind;
+        _owner = owner;
+        _status = status;
+        string what = kind == SpeechKind.Stt ? "Speech to text" : "Voice";
+
+        container.Children.Add(Label("PROVIDER", new Thickness(0, 0, 0, 8)));
+        AutomationProperties.SetName(_chips, $"{what} provider");
+        foreach (SpeechProviderInfo p in SpeechService.Catalog)
+        {
+            var chip = new RadioButton { Content = p.Name, Style = (Style)owner.FindResource("Chip"), GroupName = $"Speech{kind}", Tag = p.Id };
+            chip.Checked += (_, _) => Choose(p.Id);
+            _chips.Children.Add(chip);
+        }
+        container.Children.Add(_chips);
+
+        _fields.Children.Add(Field("MODEL", _model, $"{what} model id"));
+        _voiceRow = Field("VOICE", _voice, "Voice name");
+        _fields.Children.Add(_voiceRow);
+        _fields.Children.Add(Field(kind == SpeechKind.Stt ? "LANGUAGE · EMPTY = DETECT" : "LANGUAGE", _language, "Language code, for example en-IN"));
+        _addressRow = Field("ADDRESS", _address, "Custom speech provider address, starting with https");
+        _fields.Children.Add(_addressRow);
+        foreach (TextBox box in new[] { _model, _voice, _language, _address })
+        {
+            box.LostFocus += (_, _) => SaveFields();
+        }
+        _privacy = new TextBlock { Style = (Style)owner.FindResource("Label"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
+        _fields.Children.Add(_privacy);
+        _test = new Button { Content = kind == SpeechKind.Stt ? "Test speech to text" : "Test voice", Style = (Style)owner.FindResource("FilledPill"), HorizontalAlignment = HorizontalAlignment.Left };
+        AutomationProperties.SetAutomationId(_test, $"Test{kind}");
+        _test.Click += OnTest;
+        _fields.Children.Add(_test);
+        _result = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)owner.FindResource("InkSecondary"), Margin = new Thickness(0, 10, 0, 0) };
+        AutomationProperties.SetLiveSetting(_result, AutomationLiveSetting.Polite);
+        AutomationProperties.SetAutomationId(_result, $"{kind}Result");
+        _fields.Children.Add(_result);
+        container.Children.Add(_fields);
+    }
+
+    public void Refresh()
+    {
+        SpeechSettings s = _host.Speech.Settings;
+        string id = _kind == SpeechKind.Stt ? s.SttProvider : s.TtsProvider;
+        SpeechProviderInfo p = SpeechService.Find(id) ?? SpeechService.Catalog[0];
+        foreach (RadioButton chip in _chips.Children.OfType<RadioButton>())
+        {
+            chip.IsChecked = (string)chip.Tag == p.Id;
+        }
+        bool cloud = p.Protocol != SpeechProtocol.Windows;
+        _fields.Visibility = cloud ? Visibility.Visible : Visibility.Collapsed;
+        _model.Text = (_kind == SpeechKind.Stt ? s.SttModel : s.TtsModel) ?? string.Empty;
+        _voice.Text = s.TtsVoice ?? string.Empty;
+        _language.Text = (_kind == SpeechKind.Stt ? s.SttLanguage : s.TtsLanguage) ?? string.Empty;
+        _address.Text = s.CustomBaseUrl ?? string.Empty;
+        _voiceRow.Visibility = _kind == SpeechKind.Tts ? Visibility.Visible : Visibility.Collapsed;
+        _addressRow.Visibility = p.Id == "custom" ? Visibility.Visible : Visibility.Collapsed;
+        SetHint(_model, $"Default: {(_kind == SpeechKind.Stt ? p.SttModel : p.TtsModel)}");
+        SetHint(_voice, $"Default: {p.Voice}");
+        _privacy.Text = _kind == SpeechKind.Stt
+            ? $"WHILE RELAY IS LISTENING, EACH THING YOU SAY IS SENT TO {p.Name.ToUpperInvariant()} TO BE WRITTEN DOWN"
+            : $"EVERYTHING RELAY SAYS IS SENT TO {p.Name.ToUpperInvariant()} TO BE SPOKEN · WINDOWS VOICE IF IT FAILS";
+
+        if (!cloud)
+        {
+            return; // the Windows status line set by the window stays
+        }
+        string key = CredentialStore.Read(p.KeyId) is { } k ? $"KEY SAVED · {CredentialStore.Mask(k)}" : $"ADD YOUR {p.Name.ToUpperInvariant()} KEY UNDER ANSWERING QUESTIONS";
+        _status.Text = _host.Speech.IsReady(_kind, out string why)
+            ? $"READY · {p.Name.ToUpperInvariant()} · {key}"
+            : $"{why.ToUpperInvariant()} · {key}";
+    }
+
+    private void Choose(string providerId)
+    {
+        SpeechSettings s = _host.Speech.Settings;
+        string current = _kind == SpeechKind.Stt ? s.SttProvider : s.TtsProvider;
+        if (current == providerId)
+        {
+            return;
+        }
+        // Model and voice ids belong to a provider, so they reset when the provider changes.
+        _host.SaveSpeech(_kind == SpeechKind.Stt
+            ? s with { SttProvider = providerId, SttModel = null }
+            : s with { TtsProvider = providerId, TtsModel = null, TtsVoice = null });
+        _result.Text = string.Empty;
+        Refresh();
+        Changed?.Invoke();
+    }
+
+    private void SaveFields()
+    {
+        static string? Clean(TextBox b) => b.Text.Trim() is { Length: > 0 } t ? t : null;
+        SpeechSettings s = _host.Speech.Settings;
+        SpeechSettings next = _kind == SpeechKind.Stt
+            ? s with { SttModel = Clean(_model), SttLanguage = Clean(_language), CustomBaseUrl = Clean(_address) ?? s.CustomBaseUrl }
+            : s with { TtsModel = Clean(_model), TtsVoice = Clean(_voice), TtsLanguage = Clean(_language), CustomBaseUrl = Clean(_address) ?? s.CustomBaseUrl };
+        if (next != s)
+        {
+            _host.SaveSpeech(next);
+            Refresh();
+            Changed?.Invoke();
+        }
+    }
+
+    private async void OnTest(object sender, RoutedEventArgs e)
+    {
+        SaveFields();
+        _test.IsEnabled = false;
+        _result.Text = "Testing…";
+        SpeechResult r = await _host.Speech.TestAsync(_kind, CancellationToken.None);
+        _result.Text = r.Message;
+        if (r.Ok && r.Audio is { } clips)
+        {
+            using var output = new SpeechOutput();
+            await output.PlayAsync(clips);
+        }
+        _test.IsEnabled = true;
+        Refresh();
+    }
+
+    private StackPanel Field(string label, TextBox box, string name)
+    {
+        AutomationProperties.SetName(box, name);
+        var row = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        row.Children.Add(Label(label, new Thickness(0, 0, 0, 8)));
+        var hint = new TextBlock { IsHitTestVisible = false, Foreground = (System.Windows.Media.Brush)_owner.FindResource("InkTertiary"), Margin = new Thickness(13, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var grid = new Grid();
+        grid.Children.Add(box);
+        grid.Children.Add(hint);
+        box.Tag = hint;
+        box.TextChanged += (_, _) => hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        row.Children.Add(grid);
+        return row;
+    }
+
+    private static void SetHint(TextBox box, string text)
+    {
+        if (box.Tag is TextBlock hint)
+        {
+            hint.Text = text;
+            hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetHelpText(box, text);
+        }
+    }
+
+    private TextBlock Label(string text, Thickness margin) =>
+        new() { Text = text, Style = (Style)_owner.FindResource("Label"), Margin = margin };
+}

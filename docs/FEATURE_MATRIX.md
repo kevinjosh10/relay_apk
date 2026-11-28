@@ -42,12 +42,12 @@ Last updated: 2026-11-28 (engine-first: Rust core + Windows engine).
 | 32 | Encrypted cross-device memory sync | 7, 9 | — | — | — | optional |
 | 33 | Cross-device task continuation | 7 | — | — | — | optional |
 | 34 | Permission-based remote execution | 7 | — | — | — | optional |
-| 35 | Distributed local AI inference | 8 | — | — | — | optional |
+| 35 | Distributed local AI inference | — | n/a | n/a | n/a | dropped by owner (ADR-0009) |
 | 36 | Unified device and provider management | 2, 7 | — | — | — | |
 | 37 | Cross-device notification intelligence | 9 | — | — | — | optional |
 | 38 | Unified workflow library | 11 | — | — | — | |
 | 39 | Secure local-network operation | 7 | — | — | — | |
-| 40 | Optional personal AI host | 8 | n/a | — | — | host role is desktop-only |
+| 40 | Optional personal AI host | — | n/a | n/a | n/a | dropped by owner (ADR-0009) |
 
 ## Foundations (not numbered features)
 

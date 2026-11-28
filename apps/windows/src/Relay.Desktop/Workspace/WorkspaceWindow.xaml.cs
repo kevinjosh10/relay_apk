@@ -21,6 +21,8 @@ public partial class WorkspaceWindow : Window
 {
     private readonly RelayHost _host;
     private string? _providerId;
+    private readonly SpeechSetup _sttSetup;
+    private readonly SpeechSetup _ttsSetup;
 
     /// <summary>Closing the window keeps Relay running in the tray; Quit from the tray exits.</summary>
     public bool AllowClose { get; set; }
@@ -37,6 +39,10 @@ public partial class WorkspaceWindow : Window
         host.StepRecorded += _ => Ui(RefreshHistory);
 
         BuildProviderChips();
+        _sttSetup = new SpeechSetup(host, SpeechKind.Stt, SttControls, SttStatus, this);
+        _ttsSetup = new SpeechSetup(host, SpeechKind.Tts, TtsControls, TtsStatus, this);
+        _sttSetup.Changed += RefreshFacts;
+        _ttsSetup.Changed += RefreshFacts;
         RefreshFacts();
         RefreshHistory();
         RefreshApi();
@@ -61,7 +67,10 @@ public partial class WorkspaceWindow : Window
         Count.Text = _host.History.CompletedCount().ToString(System.Globalization.CultureInfo.InvariantCulture);
         FactListening.Text = _host.IsListening ? "ON" : "OFF";
         FactShortcut.Text = _host.HotkeyAvailable ? "CTRL + ALT + SPACE" : "TAKEN BY ANOTHER APP";
-        FactSpeech.Text = SpeechInput.InstalledRecognizers().Count > 0 ? "WINDOWS · OFFLINE" : "NOT INSTALLED";
+        SpeechSettings sp = _host.Speech.Settings;
+        FactSpeech.Text = _host.Speech.IsCloud(SpeechKind.Stt)
+            ? $"{SpeechService.Find(sp.SttProvider)?.Name.ToUpperInvariant()} · CLOUD"
+            : SpeechInput.InstalledRecognizers().Count > 0 ? "WINDOWS · OFFLINE" : "NOT INSTALLED";
         FactQuestions.Text = _host.Reasoning.IsConfigured(out _)
             ? (ReasoningService.Find(_host.Reasoning.Settings.ProviderId)?.Name ?? "SET").ToUpperInvariant()
             : "NOT SET UP";
@@ -195,6 +204,8 @@ public partial class WorkspaceWindow : Window
         {
             TtsStatus.Text = $"WINDOWS VOICES · {voice.Voices.Count} INSTALLED · WORKS OFFLINE";
         }
+        _sttSetup.Refresh(); // a cloud choice replaces the Windows status line
+        _ttsSetup.Refresh();
         ReasoningSettings s = _host.Reasoning.Settings;
         ReasoningStatus.Text = _host.Reasoning.IsConfigured(out string why)
             ? $"READY · {ReasoningService.Find(s.ProviderId)?.Name.ToUpperInvariant()} · {s.Model?.ToUpperInvariant()}"
@@ -267,7 +278,7 @@ public partial class WorkspaceWindow : Window
         bool allow = AllowCloud.IsChecked == true;
         if (allow != _host.Reasoning.Settings.AllowCloud)
         {
-            _host.Reasoning.Save(_host.Reasoning.Settings with { AllowCloud = allow });
+            _host.Reasoning.Save(_host.Reasoning.Settings with { AllowCloud = allow }); // also gates cloud speech
             RefreshApi();
         }
     }

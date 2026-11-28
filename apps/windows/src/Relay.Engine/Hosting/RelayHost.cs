@@ -29,6 +29,8 @@ public sealed class RelayHost : IDisposable
     public AppCatalog Apps { get; } = new();
     public HistoryStore History { get; }
     public ReasoningService Reasoning { get; }
+    /// <summary>Speech to text and voice: Windows by default, OpenAI/Sarvam/custom when chosen.</summary>
+    public SpeechService Speech { get; }
     public Assistant Assistant { get; }
 
     /// <summary>False when another app already owns Ctrl+Alt+Space.</summary>
@@ -55,11 +57,13 @@ public sealed class RelayHost : IDisposable
     /// <summary>True when a request starts, false when it ends for any reason (done, stopped, failed).</summary>
     public event Action<bool>? BusyChanged;
 
-    private RelayHost(string historyPath, string reasoningPath)
+    private RelayHost(string historyPath, string reasoningPath, string speechPath)
     {
         Core = new RelayCore();
         History = new HistoryStore(historyPath);
-        Reasoning = new ReasoningService(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, reasoningPath);
+        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        Reasoning = new ReasoningService(http, reasoningPath);
+        Speech = new SpeechService(http, speechPath, () => Reasoning.Settings.AllowCloud);
         var executor = new ActionExecutor(Core, Apps, Reasoning);
         var planner = new ModelPlanner(Reasoning, Core, Apps);
         Assistant = new Assistant(Core, executor, History, SpeakAsync, _earcons, line => Log?.Invoke(line),
@@ -71,11 +75,12 @@ public sealed class RelayHost : IDisposable
     }
 
     /// <summary>Load installed apps, start speech, and (optionally) register the global hotkey.</summary>
-    public static async Task<RelayHost> StartAsync(bool registerHotkey = true, string? historyPath = null, string? reasoningPath = null)
+    public static async Task<RelayHost> StartAsync(bool registerHotkey = true, string? historyPath = null, string? reasoningPath = null, string? speechPath = null)
     {
-        var host = new RelayHost(historyPath ?? HistoryStore.DefaultPath, reasoningPath ?? ReasoningService.DefaultSettingsPath);
+        var host = new RelayHost(historyPath ?? HistoryStore.DefaultPath, reasoningPath ?? ReasoningService.DefaultSettingsPath,
+            speechPath ?? SpeechService.DefaultSettingsPath);
         await Task.Run(host.Apps.Refresh);
-        host._input = new SpeechInput(host.Apps.Apps.Select(a => a.Name));
+        host._input = new SpeechInput(host.Apps.Apps.Select(a => a.Name)) { CaptureAudio = host.Speech.IsCloud(SpeechKind.Stt) };
         host._input.AudioLevel += level => host.AudioLevel?.Invoke(level);
         if (registerHotkey)
         {
@@ -189,6 +194,17 @@ public sealed class RelayHost : IDisposable
         _ = RunAsync(text, confidence, started);
     }
 
+    /// <summary>Save speech choices and apply them at once (audio capture follows the transcriber).</summary>
+    public void SaveSpeech(SpeechSettings settings)
+    {
+        Speech.Save(settings);
+        if (_input is not null)
+        {
+            _input.CaptureAudio = Speech.IsCloud(SpeechKind.Stt);
+        }
+        Log?.Invoke(SpeechService.Describe(settings));
+    }
+
     /// <summary>Answer the pending yes/no question from a button.</summary>
     public void Answer(bool yes) => _pendingAnswer?.TrySetResult(yes ? "yes" : "no");
 
@@ -273,11 +289,14 @@ public sealed class RelayHost : IDisposable
     private async Task SpeakAsync(string text, CancellationToken ct)
     {
         Said?.Invoke(text);
-        Task<bool> speaking = _voice.SpeakAsync(text);
-        _input?.SuppressWhile(speaking);
+        Task<bool> speaking = SpeakCoreAsync(text, ct);
+        _input?.SuppressWhile(speaking); // Relay never hears itself, including while a cloud voice loads
         using CancellationTokenRegistration _ = ct.Register(_voice.StopAll);
         await speaking;
     }
+
+    private Task<bool> SpeakCoreAsync(string text, CancellationToken ct) =>
+        Speaker.SpeakAsync(Speech, _voice, text, line => Log?.Invoke(line), ct);
 
     private async Task VoiceLoopAsync(CancellationToken stop)
     {
@@ -292,7 +311,38 @@ public sealed class RelayHost : IDisposable
             {
                 return;
             }
-            if (_listening)
+            if (!_listening)
+            {
+                continue;
+            }
+            if (heard.Audio is { } wav && Speech.IsCloud(SpeechKind.Stt))
+            {
+                SpeechResult r;
+                try
+                {
+                    r = await Speech.TranscribeAsync(wav, stop);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                if (r.Ok)
+                {
+                    // A cloud transcript is final but has no confidence score; empty means noise.
+                    if (!string.IsNullOrWhiteSpace(r.Text) && _listening)
+                    {
+                        Submit(r.Text, 1f, fromVoice: true);
+                    }
+                    continue;
+                }
+                Log?.Invoke($"cloud speech to text: {r.Message}");
+                if (heard.Text.Length == 0)
+                {
+                    continue; // Windows couldn't tell either; nothing to act on
+                }
+                Log?.Invoke("using what Windows heard instead");
+            }
+            if (heard.Text.Length > 0)
             {
                 Submit(heard.Text, heard.Confidence, fromVoice: true);
             }
