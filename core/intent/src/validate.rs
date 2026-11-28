@@ -40,32 +40,34 @@ pub fn normalize_proposal(action: Action) -> Action {
     }
 }
 
-/// True only when the URL's host is EXACTLY a host Relay's catalog uses (home, sections or search)
-/// and the URL carries no redirect. Subdomains are not trusted (many host user content), and
-/// redirect links such as `google.com/url?q=...` count as unknown. Unknown pages need confirmation.
+/// True only when the URL is EXACTLY one of the pages Relay's catalog opens (a site's home or a
+/// named section), compared after canonicalising scheme, case of the host, a leading `www.` and a
+/// trailing slash. This is an allowlist: any other path, query or fragment on a known host (which
+/// could be a redirector such as `/url?q=`, `/amp/` or `btnI`) is treated as unknown, so the
+/// user hears the real host and confirms before it opens. Search pages are not covered here:
+/// `web_search` URLs are rebuilt from the catalog by [`normalize_proposal`].
 #[must_use]
 pub fn is_known_site(url: &str) -> bool {
-    let Some(host) = host_of(url) else { return false };
-    if looks_like_redirect(url) {
-        return false;
-    }
+    let Some(wanted) = canonical_page(url) else { return false };
     SITES.iter().any(|s| {
         std::iter::once(s.home)
             .chain(s.sections.iter().map(|(_, u)| *u))
-            .chain(s.search)
-            .filter_map(host_of)
-            .any(|h| h == host)
+            .filter_map(canonical_page)
+            .any(|known| known == wanted)
     })
 }
 
-fn looks_like_redirect(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    let after_host = lower.splitn(4, '/').nth(3).unwrap_or("");
-    after_host.starts_with("url?")
-        || after_host.contains("redirect")
-        || after_host.contains("=http")
-        || after_host.contains("%3a%2f%2f")
-        || after_host.contains("//")
+/// `https` URL as (host without `www.`, rest without a trailing slash); `None` for anything else.
+fn canonical_page(url: &str) -> Option<(String, String)> {
+    let rest = url.trim().strip_prefix("https://")?;
+    let split = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = rest[..split].to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+    if host.is_empty() || host.contains(['@', ':', '%', '\\']) {
+        return None;
+    }
+    let tail = rest[split..].trim_end_matches('/').to_string();
+    Some((host, tail))
 }
 
 fn host_of(url: &str) -> Option<String> {
@@ -230,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn known_sites_are_recognised_by_host() {
+    fn known_sites_are_an_exact_allowlist() {
         assert!(is_known_site("https://www.youtube.com/shorts"));
         assert!(is_known_site("https://mail.google.com/mail/u/0/#inbox"));
         assert!(!is_known_site("https://evil.example.org/"));
@@ -238,6 +240,14 @@ mod tests {
         assert!(!is_known_site("https://user-content.github.com/"));
         assert!(!is_known_site("https://www.google.com/url?q=https://evil.example.org"));
         assert!(!is_known_site("https://www.youtube.com/redirect?q=x"));
+        // Allowlist, not denylist: any unlisted path or query on a known host is unknown.
+        assert!(!is_known_site("https://www.google.com/amp/s/evil.example.org"));
+        assert!(!is_known_site("https://www.google.com/search?btnI=1&q=evil"));
+        assert!(!is_known_site("https://www.youtube.com/watch?v=x&next=https%253A%252F%252Fevil"));
+        assert!(!is_known_site("https://www.youtube.com@evil.example.org/"));
+        assert!(!is_known_site("http://www.youtube.com/"));
+        assert!(is_known_site("https://YouTube.com"));
+        assert!(is_known_site("https://www.google.com/"));
     }
 
     #[test]
