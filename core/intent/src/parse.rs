@@ -92,7 +92,7 @@ fn parse_clause(clause: &str, ctx: &mut Context) -> Option<Action> {
     }
     if let Some(target) = after_prefix(clause, &["switch back to", "switch to", "bring up", "focus on"]) {
         let target = drop_article(target);
-        return (!target.is_empty()).then(|| Action::SwitchTo { app: catalog::app_name(target) });
+        return app(target).map(|app| Action::SwitchTo { app });
     }
     if let Some(target) = after_prefix(clause, &["close down", "close", "quit", "exit"]) {
         return close(drop_article(target));
@@ -213,8 +213,32 @@ fn web_search(query: &str, site: &'static Site, ctx: &mut Context) -> Option<Act
     Some(Action::WebSearch { query: query.to_string(), site: site.label.to_string(), url })
 }
 
+/// A bare hostname such as `example.com` or `docs.rs`: letters, digits, dots and hyphens only,
+/// alphabetic top-level label. Anything else (paths, schemes, file names) is not a domain.
 fn looks_like_domain(s: &str) -> bool {
-    !s.contains(' ') && s.contains('.') && !s.starts_with('.') && !s.ends_with('.')
+    let host = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).unwrap_or(s);
+    let host = host.trim_end_matches('/');
+    let labels: Vec<&str> = host.split('.').collect();
+    labels.len() >= 2
+        && labels.iter().all(|l| {
+            !l.is_empty() && !l.starts_with('-') && !l.ends_with('-') && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+        && labels.last().is_some_and(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic()))
+}
+
+/// An application or window name as spoken: words only. Rejects anything that could be read
+/// as a path, a command-line flag or shell syntax, so it can never be smuggled into a launcher.
+fn is_plain_name(s: &str) -> bool {
+    const FORBIDDEN: &[char] = &[
+        '/', '\\', ':', '&', '|', ';', '<', '>', '`', '$', '%', '"', '\'', '^', '(', ')', '{', '}', '[', ']', '*', '?',
+        '=', '~', '!', '@', '#',
+    ];
+    let s = s.trim();
+    !s.is_empty() && !s.starts_with('-') && s.chars().count() <= 64 && !s.chars().any(|c| FORBIDDEN.contains(&c) || c.is_control())
+}
+
+fn app(name: &str) -> Option<String> {
+    is_plain_name(name).then(|| catalog::app_name(name))
 }
 
 fn domain_url(s: &str) -> String {
@@ -259,7 +283,7 @@ fn open(target: &str, ctx: &mut Context) -> Option<Action> {
         return Some(Action::OpenUrl { url: domain_url(target), label: target.to_string() });
     }
     ctx.site = None;
-    Some(Action::OpenApp { app: catalog::app_name(target) })
+    app(target).map(|app| Action::OpenApp { app })
 }
 
 fn go_to(target: &str, ctx: &mut Context) -> Option<Action> {
@@ -284,7 +308,7 @@ fn go_to(target: &str, ctx: &mut Context) -> Option<Action> {
     if looks_like_domain(target) {
         return Some(Action::OpenUrl { url: domain_url(target), label: target.to_string() });
     }
-    Some(Action::SwitchTo { app: catalog::app_name(target) })
+    app(target).map(|app| Action::SwitchTo { app })
 }
 
 fn close(target: &str) -> Option<Action> {
@@ -295,7 +319,7 @@ fn close(target: &str) -> Option<Action> {
         }
         // Tabs are a browser concept the platform must handle explicitly; do not guess.
         "tab" | "this tab" | "current tab" => None,
-        _ => Some(Action::CloseApp { app: catalog::app_name(target) }),
+        _ => app(target).map(|app| Action::CloseApp { app }),
     }
 }
 
@@ -407,6 +431,35 @@ mod tests {
     #[test]
     fn domains_open_directly() {
         assert_eq!(url(&steps("open example.com")[0]), "https://example.com");
+        assert_eq!(url(&steps("go to docs.rs")[0]), "https://docs.rs");
+    }
+
+    #[test]
+    fn shell_paths_and_flags_never_become_app_names() {
+        for u in [
+            "open notepad & del important.txt",
+            "open c:\\windows\\system32\\cmd.exe",
+            "launch calc | evil",
+            "open --remote-debugging-port=9222",
+            "switch to $(whoami)",
+            "close `rm`",
+            "open ../../secret",
+        ] {
+            let plan = parse(u);
+            assert!(
+                !plan.steps.iter().any(|a| matches!(a, Action::OpenApp { .. } | Action::SwitchTo { .. } | Action::CloseApp { .. })),
+                "{u:?} produced {:?}",
+                plan.steps
+            );
+        }
+    }
+
+    #[test]
+    fn file_names_are_not_domains() {
+        assert!(!looks_like_domain("cmd.exe1"));
+        assert!(!looks_like_domain("c:\\x.com"));
+        assert!(!looks_like_domain("a.b/../c"));
+        assert!(looks_like_domain("relay.example.co"));
     }
 
     #[test]
