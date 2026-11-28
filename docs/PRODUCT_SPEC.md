@@ -1048,3 +1048,61 @@ Resolves the conflict between the hardware-independence directive and §25/§35/
 ## Addendum B — Offline-first
 
 Relay must be offline-first, not merely offline-compatible. Every Android, Windows and macOS installation must independently support local speech recognition, speech synthesis, reasoning, screen interpretation, Delta detection, intent resolution, memory and authorized execution without requiring internet connectivity, cloud authentication, API credentials or another device. Bundle an appropriate bootstrap runtime and provide an accessible downloadable model manager. Implement hardware-aware model selection, automatic cloud-to-local fallback, strict local-only privacy mode and seamless context preservation. Validate offline operation by disabling all network interfaces and executing the applicable acceptance tests. Never silently use cloud services in offline mode. Explicitly distinguish locally executable tasks from external services that inherently require connectivity.
+
+## Addendum E — Dual-Mode Product Experience (owner directive, 2026-11-29, verbatim)
+
+Design and implement two equally complete, independently optimized user experiences across Android, Windows and macOS, powered by the same underlying Relay intelligence architecture.
+
+### Normal Mode — Universal Intelligence
+
+Designed for everyday smartphone and computer users who want to accomplish digital tasks through natural conversation.
+
+Create a premium Apple-inspired monochrome interface with refined typography, fluid motion, minimal navigation, a floating voice companion, interactive contextual cards, expandable transcripts, visual task progress, intelligent screen highlighting and cross-application orchestration.
+
+Users should be able to seamlessly alternate between voice, touch, mouse and keyboard interactions. Prioritize speed, convenience, productivity and minimal interruption.
+
+### Accessibility Mode — Digital Independence
+
+Designed primarily for blind and visually impaired individuals. Do not simply enlarge Normal Mode or add text-to-speech.
+
+Rearchitect the entire interaction experience around nonvisual operation, intelligent narration, contextual screen understanding, Delta Engine announcements, spoken choices, accessible confirmations, voice-guided navigation, haptic feedback and conversational error recovery.
+
+Every essential interaction must be possible without seeing the screen, including first-time onboarding, permission setup, provider configuration, supported financial workflows, credential assistance, settings, application navigation and task cancellation.
+
+Implement intelligent narration levels: essential information, balanced description, detailed description and complete screen exploration.
+
+Prioritize meaningful information over sequential reading. Allow users to interrupt, repeat, explore, correct, pause or stop Relay at any time.
+
+Provide dedicated accessibility settings for narration speed, verbosity, haptic intensity, language, high contrast, text scaling, private audio output and screen-reader interoperability.
+
+Ensure compatibility with TalkBack on Android, NVDA and Narrator on Windows, and VoiceOver on macOS.
+
+### Shared Intelligence, Distinct Experiences
+
+Both modes must retain all applicable Relay features, including Intent, Delta, Perception, Execution, Voice and Memory engines, universal API configuration, secure credentials, supported automation and independent device operation.
+
+Allow users to select their preferred mode during accessible onboarding and switch modes at any time without losing conversations, active tasks, memory, preferences or provider configurations.
+
+Maintain a unified Relay brand identity while designing genuinely different interaction architectures for each mode.
+
+Apply all previously specified design skills, frontend references, animation principles and accessibility requirements to both experiences.
+
+Independently test both modes across Android, Windows and macOS. Evaluate Accessibility Mode through complete nonvisual walkthroughs and actual blind-user testing when available.
+
+The official Relay website must separately demonstrate both modes through real product experiences and clearly explain their different benefits.
+
+Never treat Accessibility Mode as a secondary feature. Digital independence is Relay's foundational mission.
+
+| Experience | Normal Mode | Accessibility Mode |
+|---|---|---|
+| Primary interaction | Voice + visual UI | Voice-first, nonvisual |
+| Design priority | Speed and convenience | Independence and confidence |
+| Delta Engine | Visual highlights and summaries | Intelligent spoken announcements |
+| Task progress | Visual timeline | Contextual spoken updates |
+| Navigation | Touch, mouse, keyboard, voice | Voice and assistive navigation |
+| Motion | Premium spring animations | Optional, reduced-motion support |
+| Error recovery | Visual and conversational | Fully voice-guided |
+| AI intelligence | Full | Full |
+| Available features | All supported features | All supported features |
+
+*Same intelligence. Different interaction philosophy. Neither mode should be an inferior version of the other.*

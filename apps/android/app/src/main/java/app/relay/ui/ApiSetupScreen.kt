@@ -63,6 +63,7 @@ fun ApiSetupScreen(host: RelayHost) {
             Section("02", "Voice") { SpeechSection(host, SpeechKind.Tts, bump) }
             Section("03", "Answering questions") { ReasoningSection(host, bump) }
             Section("04", "Display") { DisplaySection(host) }
+            Section("05", "Mode and narration") { ExperienceSettings(host) }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -94,7 +95,7 @@ private fun SpeechSection(host: RelayHost, kind: SpeechKind, saved: () -> Unit) 
     var result by remember { mutableStateOf("") }
     var testing by remember { mutableStateOf(false) }
     fun save(next: app.relay.data.SpeechSettings) {
-        save(next)
+        host.saveSpeech(next)
         saved()
     }
 
@@ -130,12 +131,19 @@ private fun SpeechSection(host: RelayHost, kind: SpeechKind, saved: () -> Unit) 
         if (kind == SpeechKind.Stt) "for example en-IN" else "Default: en-IN") { v ->
         save(if (kind == SpeechKind.Stt) s.copy(sttLanguage = v) else s.copy(ttsLanguage = v))
     }
-    if (p.id == "custom") {
-        Field("Address", s.customBaseUrl, "https://…") { v -> save(s.copy(customBaseUrl = v)) }
-        Field("Key for this address", null, if (host.secrets.exists(p.keyId)) "Saved · paste to replace" else "Not saved", secret = true) { v ->
-            if (v != null) host.secrets.save(p.keyId, v)
-            saved()
-        }
+    if (p.id == "custom") Field("Address", s.customBaseUrl, "https://…") { v -> save(s.copy(customBaseUrl = v)) }
+    if (p.id == "freellmapi") Field("FreeLLMAPI address (shared with questions)", host.settings.reasoning.freeUrl, "http://<your PC's address>:31415/v1") { v ->
+        host.settings.reasoning = host.settings.reasoning.copy(freeUrl = v)
+        saved()
+    }
+    // The key lives with the provider: one Sarvam or OpenAI key covers voice, speech to text and questions.
+    Field("${p.name} key", null, if (host.secrets.exists(p.keyId)) "Saved in Android Keystore · paste to replace" else "Not saved · paste your key", secret = true) { v ->
+        if (v != null) host.secrets.save(p.keyId, v)
+        saved()
+    }
+    Toggle("Allow cloud providers", "Needed for any provider that isn't on this phone. Without it nothing is sent.", host.settings.reasoning.allowCloud) {
+        host.settings.reasoning = host.settings.reasoning.copy(allowCloud = it)
+        saved()
     }
 
     Label(
@@ -183,6 +191,13 @@ private fun ReasoningSection(host: RelayHost, saved: () -> Unit) {
     if (p.id == "custom") Field("Address", r.customBaseUrl, "https://…/v1") { v ->
         host.settings.reasoning = host.settings.reasoning.copy(customBaseUrl = v)
         saved()
+    }
+    if (p.id == "freellmapi") {
+        Field("FreeLLMAPI address", r.freeUrl, "http://<your PC's address>:31415/v1") { v ->
+            host.settings.reasoning = host.settings.reasoning.copy(freeUrl = v)
+            saved()
+        }
+        Label("Pick model “auto” to let FreeLLMAPI choose a free model. Plain http is allowed only on your own network.", Modifier.padding(bottom = 4.dp))
     }
 
     key(keyVersion) {
@@ -257,7 +272,7 @@ private fun DisplaySection(host: RelayHost) {
 }
 
 @Composable
-private fun Toggle(title: String, why: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(title: String, why: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val c = LocalColors.current
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(vertical = 12.dp),

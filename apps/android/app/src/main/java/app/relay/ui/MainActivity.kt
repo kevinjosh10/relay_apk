@@ -10,7 +10,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.content.ContextCompat
@@ -33,19 +39,34 @@ class MainActivity : ComponentActivity() {
         val host = (application as RelayApp).host
         setContent {
             val hc by host.highContrast.collectAsState()
+            val x by host.experience.experience.collectAsState()
+            var page by rememberSaveable { mutableStateOf("home") }
+            val density = LocalDensity.current
             RelayTheme(highContrast = hc) {
-                MainScreen(
-                    host = host,
-                    refreshKey = resumes.intValue,
-                    setup = SetupStatus(
+                // Text size in Relay's own screens (Accessibility setting), on top of the system size.
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * x.textScale)) {
+                    val setup = SetupStatus(
                         microphone = granted(Manifest.permission.RECORD_AUDIO),
                         notifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS),
                         accessibility = RelayAccessibilityService.isRunning,
-                    ),
-                    onRequestMic = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
-                    onRequestNotifications = { if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                    onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                )
+                    )
+                    val requestMic = { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+                    val requestNotifications = { if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    val openAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    when {
+                        x.mode == null -> OnboardingScreen(host)
+                        x.accessibility && page == "home" -> AccessibleHome(
+                            host, onSettings = { page = "settings" }, onHistory = { page = "history" },
+                            needsSetup = !setup.complete, onSetup = { page = "history" },
+                        )
+                        else -> MainScreen(
+                            host = host, refreshKey = resumes.intValue, setup = setup,
+                            onRequestMic = requestMic, onRequestNotifications = requestNotifications, onOpenAccessibility = openAccessibility,
+                            initialTab = if (page == "settings") 1 else 0,
+                            onBack = if (x.accessibility) ({ page = "home" }) else null,
+                        )
+                    }
+                }
             }
         }
     }

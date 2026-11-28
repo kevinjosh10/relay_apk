@@ -6,7 +6,7 @@
 //! * Guide mode never acts, it only answers;
 //! * consequential actions always need an explicit confirmation, at every autonomy level.
 
-use relay_intent::{is_known_site, Action};
+use relay_intent::{is_known_site, is_risky_label, Action, Key};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -56,9 +56,28 @@ pub struct PolicyContext {
 #[must_use]
 pub fn risk_of(action: &Action) -> Risk {
     match action {
-        Action::TellTime | Action::TellDate | Action::Ask { .. } | Action::Stop | Action::StopListening => {
-            Risk::Informational
+        Action::TellTime
+        | Action::TellDate
+        | Action::Ask { .. }
+        | Action::Stop
+        | Action::StopListening
+        | Action::DescribeScreen => Risk::Informational,
+        // Pressing something on screen: judged by the element's real label.
+        Action::Tap { label, .. } | Action::LongPress { label, .. } | Action::TapLabel { label } => {
+            if is_risky_label(label) {
+                Risk::Consequential
+            } else {
+                Risk::Safe
+            }
         }
+        // Drafting only: nothing is sent until the user confirms pressing Send.
+        Action::Scroll { .. } | Action::Back | Action::Home | Action::ComposeMessage { .. } => Risk::Safe,
+        Action::PressKey { key } => match key {
+            // Enter often sends or submits whatever is in front.
+            Key::Enter => Risk::Reversible,
+            _ => Risk::Safe,
+        },
+        Action::SetText { .. } => Risk::Reversible,
         Action::OpenApp { .. }
         | Action::OpenUrl { .. }
         | Action::WebSearch { .. }
@@ -98,7 +117,7 @@ pub fn decide(action: &Action, ctx: &PolicyContext) -> Decision {
 #[must_use]
 pub fn decide_proposed(action: &Action, ctx: &PolicyContext) -> Decision {
     // Text the user cannot fully hear and check before it is typed is never typed.
-    if let Action::TypeText { text } = action {
+    if let Action::TypeText { text } | Action::SetText { text, .. } = action {
         if text.chars().count() > MAX_CONFIRMABLE_TEXT {
             return Decision::Deny {
                 reason: format!("That's more than {MAX_CONFIRMABLE_TEXT} characters, too long to read back before typing."),
@@ -125,6 +144,10 @@ fn proposed_prompt(action: &Action) -> String {
     match action {
         // Every character is shown; line breaks are made visible.
         Action::TypeText { text } => format!("Type this: \u{201c}{}\u{201d}?", text.replace('\n', " \u{23ce} ")),
+        Action::SetText { label, text, .. } => {
+            format!("Fill \u{201c}{label}\u{201d} with \u{201c}{}\u{201d}?", text.replace('\n', " \u{23ce} "))
+        }
+        Action::PressKey { key: Key::Enter } => "Press Enter? It may send or submit what's in front.".to_string(),
         other => confirm_prompt(other),
     }
 }
@@ -133,6 +156,8 @@ fn confirm_prompt(action: &Action) -> String {
     match action {
         Action::CloseApp { app } => format!("Close {app}? If anything is unsaved, it will ask you first."),
         Action::CloseActiveWindow => "Close the window in front? If anything is unsaved, it will ask you first.".to_string(),
+        Action::Tap { label, .. } | Action::TapLabel { label } => format!("Press \u{201c}{label}\u{201d}? That may send, pay, delete or change something."),
+        Action::LongPress { label, .. } => format!("Press and hold \u{201c}{label}\u{201d}? That may change something."),
         other => format!("{}?", other.describe()),
     }
 }
@@ -225,6 +250,39 @@ mod tests {
         assert!(matches!(decide_proposed(&unknown, &ASSIST_FINAL), Decision::Confirm { .. }));
         let known = Action::OpenUrl { url: "https://www.youtube.com/".into(), label: "youtube.com".into() };
         assert_eq!(decide_proposed(&known, &ASSIST_FINAL), Decision::Allow);
+    }
+
+    #[test]
+    fn pressing_risky_buttons_always_needs_confirmation() {
+        for label in ["Send", "Pay \u{20b9}499", "Delete chat", "Place order", "Sign out", "Transfer money", "Uninstall"] {
+            let tap = Action::Tap { target: 3, label: label.into(), role: "button".into() };
+            assert!(matches!(decide(&tap, &ASSIST_FINAL), Decision::Confirm { .. }), "{label}");
+            assert!(matches!(decide_proposed(&tap, &ASSIST_FINAL), Decision::Confirm { .. }), "{label}");
+        }
+        for label in ["Switch to front camera", "Settings", "Shorts", "Next photo", "Search", "555-1003, Can you send me the address?"] {
+            let tap = Action::Tap { target: 3, label: label.into(), role: "button".into() };
+            assert_eq!(decide_proposed(&tap, &ASSIST_FINAL), Decision::Allow, "{label}");
+        }
+    }
+
+    #[test]
+    fn model_filled_fields_are_read_back_and_enter_is_confirmed() {
+        let fill = Action::SetText { target: 2, label: "Message".into(), role: "field".into(), text: "on my way".into() };
+        match decide_proposed(&fill, &ASSIST_FINAL) {
+            Decision::Confirm { prompt } => assert!(prompt.contains("on my way") && prompt.contains("Message"), "{prompt}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(decide_proposed(&Action::PressKey { key: Key::Enter }, &ASSIST_FINAL), Decision::Confirm { .. }));
+        assert_eq!(decide_proposed(&Action::PressKey { key: Key::Escape }, &ASSIST_FINAL), Decision::Allow);
+        assert_eq!(decide_proposed(&Action::Back, &ASSIST_FINAL), Decision::Allow);
+    }
+
+    #[test]
+    fn guide_mode_does_not_press_anything() {
+        let ctx = PolicyContext { autonomy: Autonomy::Guide, transcript_final: true };
+        let tap = Action::Tap { target: 1, label: "Settings".into(), role: "button".into() };
+        assert!(matches!(decide(&tap, &ctx), Decision::Deny { .. }));
+        assert_eq!(decide(&Action::DescribeScreen, &ctx), Decision::Allow);
     }
 
     #[test]

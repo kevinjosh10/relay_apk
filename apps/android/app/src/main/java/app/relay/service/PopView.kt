@@ -86,8 +86,8 @@ class PopView(context: Context, private val sans: Typeface?, private val mono: T
         glyph.text = "●"
         glyph.setTextColor(0xFF4C8DFF.toInt()) // info blue
         title.text = text
-        detail.text = "STEP $step OF $total"
-        pill.progress = if (total > 0) step.toFloat() / total else 0f
+        detail.text = if (total > 0) "STEP $step OF $total" else "STEP $step"
+        pill.progress = if (total > 0) step.toFloat() / total else -1f
         hideAt = Long.MAX_VALUE
         drop()
     }

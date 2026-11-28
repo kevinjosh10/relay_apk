@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http is allowed at the OS level only because Relay's own EndpointPolicy restricts it to this
+     phone (loopback) and literal private-network addresses (10/8, 172.16/12, 192.168/16) — e.g. a PC
+     running FreeLLMAPI. Every internet provider must be https; that check is in net/Http.kt. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

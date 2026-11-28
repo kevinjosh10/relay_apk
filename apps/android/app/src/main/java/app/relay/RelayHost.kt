@@ -23,7 +23,9 @@ import app.relay.data.SpeechSettings
 import app.relay.exec.AppCatalog
 import app.relay.exec.Executor
 import app.relay.net.UrlConnectionTransport
-import app.relay.providers.ModelPlanner
+import app.relay.assistant.ExperienceController
+import app.relay.assistant.ScreenConsent
+import app.relay.providers.AgentPlanner
 import app.relay.providers.ReasoningService
 import app.relay.service.RelayAccessibilityService
 import app.relay.service.RelayService
@@ -79,7 +81,8 @@ class RelayHost(private val app: Context) {
     val apps = AppCatalog(app)
     val core = RelayCore()
     val reasoning = ReasoningService(UrlConnectionTransport, { settings.reasoning }, secrets::read)
-    val speech = CloudSpeech(UrlConnectionTransport, { settings.speech }, { settings.reasoning.allowCloud }, secrets::read)
+    val speech = CloudSpeech(UrlConnectionTransport, { settings.speech }, { settings.reasoning.allowCloud }, secrets::read,
+        freeUrl = { settings.reasoning.freeUrl })
     private val voice = VoiceOut(app)
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -113,9 +116,22 @@ class RelayHost(private val app: Context) {
     private var mic: MicCapture? = null
 
     private val executor = Executor(app, core, apps, reasoning) { RelayAccessibilityService.access }
-    private val planner = ModelPlanner(reasoning, core) { apps.apps.map { it.name } }
+    private val agent = AgentPlanner(reasoning) { apps.apps.map { it.name } }
+    private val consent = object : ScreenConsent {
+        override var shareScreen: Boolean
+            get() = settings.shareScreen
+            set(v) { settings.shareScreen = v }
+        override val providerName: String get() = ReasoningService.find(settings.reasoning.providerId)?.name ?: "your reasoning provider"
+    }
+    /** Normal / Accessibility Mode behaviour on the same engine (Addendum E). */
+    val experience = ExperienceController(
+        settings, { RelayAccessibilityService.access }, ::speak, { voice.stopAll() },
+        { outcome -> RelayAccessibilityService.feedback(outcome, settings.experience.haptics) },
+        { x -> voice.configure(x.rate, x.language, x.privateAudio, x.screenReaderStream) },
+        { command -> submit(command) },
+    )
     private val assistant: Assistant = Assistant(core, executor, history, ::speak, { line -> android.util.Log.i("Relay", line) },
-        { utterance -> withContext(Dispatchers.IO) { planner.plan(utterance, assistantAutonomy()) } },
+        agent, reasoning, { RelayAccessibilityService.access }, consent,
         object : AssistantEvents {
             override fun stateChanged(session: VoiceSession) = _state.update { it.copy(voiceState = session.state) }
             override fun stepStarted(index: Int, total: Int, description: String) =
@@ -126,12 +142,12 @@ class RelayHost(private val app: Context) {
             }
             override fun finished() = _state.update { it.copy(step = 0, total = 0, stepText = "") }
             override fun stopListeningRequested() = stopListening()
-        })
-
-    private fun assistantAutonomy() = assistant.autonomy
+        },
+        afterStep = { outcome -> experience.afterStep(outcome) })
 
     init {
         scope.launch(Dispatchers.IO) { apps.refresh() }
+        settings.experience.let { x -> voice.configure(x.rate, x.language, x.privateAudio, x.screenReaderStream) }
     }
 
     val coreReady get() = RelayCoreNative.loadError == null
@@ -216,6 +232,11 @@ class RelayHost(private val app: Context) {
                 it.complete(text)
                 return
             }
+            // Repeat, more/less detail, explore, pause, switch mode: instant, local, work even mid-task.
+            experience.localCommand(text)?.let { run ->
+                scope.launch { run() }
+                return
+            }
             if (current != null) {
                 when {
                     YesNo.parse(text) == false || text.equals("stop", ignoreCase = true) -> cancelCurrent()
@@ -244,6 +265,7 @@ class RelayHost(private val app: Context) {
                 speak(RelayCoreNative.loadError ?: "Relay's core is missing.")
                 return@launch
             }
+            experience.beforeRequest()
             assistant.handle(text, confidence, ::ask)
         } catch (e: CancellationException) {
             throw e
@@ -251,6 +273,7 @@ class RelayHost(private val app: Context) {
             android.util.Log.e("Relay", "core error", e)
             speak("Something went wrong, so I stopped.")
         } finally {
+            if (BuildConfig.DEBUG) android.util.Log.i("RelayTest", "FINISHED $text")
             _state.update { it.copy(busy = false, step = 0, total = 0, stepText = "") }
             replayQueued(coroutineContext[Job])
         }
@@ -274,6 +297,10 @@ class RelayHost(private val app: Context) {
         _state.update { it.copy(question = question) }
         return try {
             speak(question)
+            if (BuildConfig.DEBUG && testAutoAnswer) {
+                android.util.Log.i("RelayTest", "ASKED $question -> yes (auto)")
+                return "yes"
+            }
             withTimeoutOrNull(15_000) { answer.await() }
         } finally {
             synchronized(gate) { if (pendingAnswer === answer) pendingAnswer = null }
@@ -292,6 +319,7 @@ class RelayHost(private val app: Context) {
 
     /** The chosen cloud voice when it works; the phone's voice otherwise (never silent). Relay never hears itself. */
     suspend fun speak(text: String) {
+        if (text.isNotBlank()) experience.lastSpoken = text
         setCapturePaused(true)
         try {
             if (speech.isCloud(SpeechKind.Tts) && text.isNotBlank()) {
@@ -329,6 +357,9 @@ class RelayHost(private val app: Context) {
     }
 
     fun clearProblem() = _state.update { it.copy(problem = null) }
+
+    /** Debug builds only (set by the scenario runner): answer every question "yes" after asking it. */
+    @Volatile var testAutoAnswer = false
 
     /**
      * Real round trip with the chosen cloud speech provider. Voice: synthesize a sentence and play

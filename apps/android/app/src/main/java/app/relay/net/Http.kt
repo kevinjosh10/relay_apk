@@ -33,7 +33,7 @@ object UrlConnectionTransport : HttpTransport {
         try {
             conn.requestMethod = request.method
             conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
+            conn.readTimeout = 60_000 // free models behind routers can be slow
             conn.instanceFollowRedirects = false // a provider must not bounce a key to another host
             request.headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
             request.contentType?.let { conn.setRequestProperty("Content-Type", it) }
@@ -92,7 +92,12 @@ object EndpointPolicy {
             return Result.Refused("Enter a full address starting with https://.")
         }
         val local = isLoopback(uri.host)
-        if (uri.scheme == "http" && !local) return Result.Refused("Only https:// addresses are allowed, except for this phone.")
+        // Plain http only to this phone or a private address on the user's own network (a PC running
+        // FreeLLMAPI, say). Anything on the internet must be https. Leaving the phone at all still
+        // needs "Allow cloud providers" (below).
+        if (uri.scheme == "http" && !local && !isPrivateLan(uri.host)) {
+            return Result.Refused("Only https:// addresses are allowed, except for this phone or your own local network.")
+        }
         if (!local && !allowCloud) return Result.Refused("Cloud providers are off. Turn on “Allow cloud providers” in API setup to use one.")
         return Result.Ok(trimmed)
     }
@@ -104,6 +109,15 @@ object EndpointPolicy {
         if (h.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return h.startsWith("127.")
         if (h.contains(':')) return h == "::1" || h.replace("0:", ":").trim(':').let { it == "1" }
         return false
+    }
+
+    /** Literal RFC 1918 / link-local IPv4 addresses only (no names: no DNS lookups here). */
+    fun isPrivateLan(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        val n = parts.map { it.toIntOrNull() ?: return false }
+        if (n.any { it !in 0..255 }) return false
+        return n[0] == 10 || (n[0] == 172 && n[1] in 16..31) || (n[0] == 192 && n[1] == 168) || (n[0] == 169 && n[1] == 254)
     }
 
     fun join(base: String, path: String) = base.trimEnd('/') + "/" + path.trimStart('/')

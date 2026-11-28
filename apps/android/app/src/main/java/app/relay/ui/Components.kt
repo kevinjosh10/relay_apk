@@ -39,6 +39,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.relay.design.tokens.RelayTokens
 
+/** Pressable with a spoken action name (TalkBack says "double-tap to [label]"). */
+fun Modifier.androidxClickable(label: String, onClick: () -> Unit): Modifier =
+    this.clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+
 /** X-style pill button: outlined, or filled for the primary action. Spring press (tokens Motion). */
 @Composable
 fun Pill(

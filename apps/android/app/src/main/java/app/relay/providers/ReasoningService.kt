@@ -44,6 +44,9 @@ class ReasoningService(
             // docs.sarvam.ai/api-reference/chat/chat-completions-v2 — no model-list endpoint documented.
             ProviderInfo("sarvam", "Sarvam AI", ReasoningProtocol.OpenAiCompatible, "https://api.sarvam.ai/v2",
                 listOf("sarvam-105b", "sarvam-105b-conversations", "glm5.3", "glm5.3-flash", "gemma4")),
+            // FreeLLMAPI (github.com/tashfeenahmed/freellmapi): self-hosted router over many free model
+            // providers; OpenAI-compatible /v1 with one bearer key; model "auto" lets it pick.
+            ProviderInfo("freellmapi", "FreeLLMAPI (free models)", ReasoningProtocol.OpenAiCompatible, ""),
             ProviderInfo("custom", "Custom OpenAI-compatible", ReasoningProtocol.OpenAiCompatible, ""),
         )
 
@@ -68,7 +71,7 @@ class ReasoningService(
     /** Lists models with the stored key (a real call). Providers without a list are pinged with one token. */
     fun test(providerId: String, customBaseUrl: String?): ProviderResult {
         val p = find(providerId) ?: return ProviderResult(false, "Unknown provider.")
-        val base = when (val e = endpoint(p, settings().copy(customBaseUrl = customBaseUrl))) {
+        val base = when (val e = endpoint(p, settings().let { if (p.id == "custom") it.copy(customBaseUrl = customBaseUrl) else it })) {
             is EndpointPolicy.Result.Refused -> return ProviderResult(false, e.reason)
             is EndpointPolicy.Result.Ok -> e.base
         }
@@ -135,7 +138,14 @@ class ReasoningService(
     }
 
     private fun endpoint(p: ProviderInfo, s: ReasoningSettings) =
-        EndpointPolicy.resolve(if (p.id == "custom") s.customBaseUrl else p.baseUrl, s.allowCloud)
+        EndpointPolicy.resolve(
+            when (p.id) {
+                "custom" -> s.customBaseUrl
+                "freellmapi" -> s.freeUrl
+                else -> p.baseUrl
+            },
+            s.allowCloud,
+        )
 
     private inline fun guarded(p: ProviderInfo, block: () -> ProviderResult): ProviderResult = try {
         block()

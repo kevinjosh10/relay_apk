@@ -13,7 +13,7 @@ mod text;
 mod validate;
 
 pub use catalog::{Site, SITES};
-pub use model::{Action, MediaCommand, Plan, VolumeChange};
+pub use model::{Action, Channel, Key, MediaCommand, Plan, ScrollDirection, VolumeChange};
 pub use parse::parse;
 pub use resolve::{resolve_name, NameMatch};
-pub use validate::{is_known_site, normalize_proposal, validate, MAX_PROPOSED_ACTIONS};
+pub use validate::{is_known_site, is_risky_label, normalize_proposal, validate, MAX_PROPOSED_ACTIONS, UI_ROLES};

@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import app.relay.RelayApp
+import app.relay.data.Outcome
 import app.relay.exec.ScreenAccess
 import app.relay.exec.TypeResult
 import kotlinx.coroutines.CoroutineScope
@@ -43,13 +44,16 @@ class RelayAccessibilityService : AccessibilityService(), ScreenAccess {
         private set
 
     private val chord = VolumeChord()
+    private val reader by lazy { ScreenReader(this) { pkg -> appLabel(pkg) } }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var edge: EdgeLightView? = null
     private var pop: PopView? = null
+    private var highlightView: HighlightView? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = WeakReference(this)
+        android.util.Log.i("Relay", "accessibility service connected")
         foregroundPackage = rootInActiveWindow?.packageName?.toString()
         addOverlays()
         val host = (application as RelayApp).host
@@ -60,7 +64,7 @@ class RelayAccessibilityService : AccessibilityService(), ScreenAccess {
         scope.launch { host.state.collect { edge?.setLevel(it.level) } }
         scope.launch {
             host.state.map { Triple(it.step, it.total, it.stepText) }.distinctUntilChanged().collect { (step, total, text) ->
-                if (total > 0) pop?.working(step, total, text) else pop?.idle()
+                if (step > 0) pop?.working(step, total, text) else pop?.idle()
             }
         }
         scope.launch { host.cards.collect { pop?.result(it.text, it.outcome) } }
@@ -100,6 +104,13 @@ class RelayAccessibilityService : AccessibilityService(), ScreenAccess {
 
     override fun onInterrupt() = Unit
 
+    /** Turned off in Settings (or re-bound): stop acting through this connection at once. */
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        if (instance?.get() === this) instance = null
+        android.util.Log.i("Relay", "accessibility service unbound")
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
         scope.cancel()
         removeOverlays()
@@ -125,6 +136,26 @@ class RelayAccessibilityService : AccessibilityService(), ScreenAccess {
         return TypeResult.Typed(node.text?.toString().orEmpty())
     }
 
+    override fun snapshot(): app.relay.exec.Screen? = reader.snapshot()
+
+    override suspend fun tap(id: Int, long: Boolean): String? = (reader.tap(id, long) as? ScreenReader.Outcome.Refused)?.reason
+
+    override fun setText(id: Int, text: String): Pair<String?, String?> =
+        reader.setText(id, text).let { (o, t) -> (o as? ScreenReader.Outcome.Refused)?.reason to t }
+
+    override suspend fun scroll(direction: String, id: Int?): String? = (reader.scroll(direction, id) as? ScreenReader.Outcome.Refused)?.reason
+
+    override fun pressEnter(): String? = (reader.pressEnter() as? ScreenReader.Outcome.Refused)?.reason
+
+    override fun highlight(id: Int) {
+        val b = reader.bounds(id) ?: return
+        highlightView?.post { highlightView?.flash(b) }
+    }
+
+    private fun appLabel(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
     // ---------------------------------------------------------------- overlays
 
     private fun addOverlays() {
@@ -142,6 +173,7 @@ class RelayAccessibilityService : AccessibilityService(), ScreenAccess {
             }
         }
         edge = EdgeLightView(this).also { wm.addView(it, params(WindowManager.LayoutParams.MATCH_PARENT)) }
+        highlightView = HighlightView(this).also { wm.addView(it, params(WindowManager.LayoutParams.MATCH_PARENT)) }
         pop = PopView(this, fonts.sans, fonts.mono).also {
             wm.addView(it, params(WindowManager.LayoutParams.WRAP_CONTENT))
         }
@@ -151,6 +183,8 @@ class RelayAccessibilityService : AccessibilityService(), ScreenAccess {
         val wm = getSystemService(WindowManager::class.java)
         edge?.let { runCatching { wm.removeView(it) } }
         pop?.let { runCatching { wm.removeView(it) } }
+        highlightView?.let { runCatching { wm.removeView(it) } }
+        highlightView = null
         edge = null
         pop = null
     }
@@ -162,6 +196,25 @@ class RelayAccessibilityService : AccessibilityService(), ScreenAccess {
         val access: ScreenAccess? get() = instance?.get()
 
         val isRunning: Boolean get() = instance?.get() != null
+
+        /**
+         * Felt without looking: a tick for "moved / done", a double tick for "didn't work / declined",
+         * at the user's strength (off / light / strong). Null outcome = exploring moved one item.
+         */
+        fun feedback(outcome: Outcome?, strength: String) {
+            if (strength == "off") return
+            val ctx: Context = instance?.get() ?: RelayApp.instance
+            val v = ctx.getSystemService(Vibrator::class.java) ?: return
+            if (!v.hasVibrator()) return
+            val strong = strength == "strong"
+            val effect = when (outcome) {
+                Outcome.Completed -> VibrationEffect.createOneShot(if (strong) 45 else 20, if (strong) 255 else 120)
+                Outcome.Failed, Outcome.Cancelled -> VibrationEffect.createWaveform(longArrayOf(0, 30, 70, 30), intArrayOf(0, if (strong) 255 else 140, 0, if (strong) 255 else 140), -1)
+                Outcome.Pending -> VibrationEffect.createOneShot(12, if (strong) 200 else 90)
+                null -> VibrationEffect.createOneShot(8, if (strong) 160 else 70)
+            }
+            v.vibrate(effect)
+        }
 
         /** A short tick when listening turns on, two when it turns off — felt without looking. */
         fun haptic(listening: Boolean) {

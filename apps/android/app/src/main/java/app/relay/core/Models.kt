@@ -20,6 +20,18 @@ sealed interface RelayAction {
     data class Ask(val question: String) : RelayAction
     data object Stop : RelayAction
     data object StopListening : RelayAction
+    // Acting on what is on screen. label/role always come from the screen snapshot, never a model.
+    data class Tap(val target: Int, val label: String, val role: String) : RelayAction
+    data class LongPress(val target: Int, val label: String, val role: String) : RelayAction
+    data class SetText(val target: Int, val label: String, val role: String, val text: String) : RelayAction
+    data class Scroll(val direction: String, val target: Int?) : RelayAction
+    data class TapLabel(val label: String) : RelayAction
+    data object Back : RelayAction
+    data object Home : RelayAction
+    data class PressKey(val key: String) : RelayAction
+    data object DescribeScreen : RelayAction
+    /** Opens a draft (sms or email) with the text written; sending is a separate, confirmed press. */
+    data class ComposeMessage(val channel: String, val to: String, val text: String) : RelayAction
     /** A kind this app version doesn't know; never executed. */
     data class Unknown(val kind: String) : RelayAction
 }
@@ -67,7 +79,31 @@ internal object Models {
         "ask" -> RelayAction.Ask(o.getString("question"))
         "stop" -> RelayAction.Stop
         "stop_listening" -> RelayAction.StopListening
+        "tap" -> RelayAction.Tap(o.getInt("target"), o.getString("label"), o.getString("role"))
+        "long_press" -> RelayAction.LongPress(o.getInt("target"), o.getString("label"), o.getString("role"))
+        "set_text" -> RelayAction.SetText(o.getInt("target"), o.getString("label"), o.getString("role"), o.getString("text"))
+        "scroll" -> RelayAction.Scroll(o.getString("direction"), if (o.isNull("target")) null else o.optInt("target"))
+        "tap_label" -> RelayAction.TapLabel(o.getString("label"))
+        "back" -> RelayAction.Back
+        "home" -> RelayAction.Home
+        "press_key" -> RelayAction.PressKey(o.getString("key"))
+        "describe_screen" -> RelayAction.DescribeScreen
+        "compose_message" -> RelayAction.ComposeMessage(o.getString("channel"), o.getString("to"), o.getString("text"))
         else -> RelayAction.Unknown(kind)
+    }
+
+    /** The UI actions the platform builds (from a model proposal plus the real screen) back to relay-core JSON. */
+    fun toJson(a: RelayAction): JSONObject = when (a) {
+        is RelayAction.Tap -> JSONObject().put("kind", "tap").put("target", a.target).put("label", a.label).put("role", a.role)
+        is RelayAction.LongPress -> JSONObject().put("kind", "long_press").put("target", a.target).put("label", a.label).put("role", a.role)
+        is RelayAction.SetText -> JSONObject().put("kind", "set_text").put("target", a.target).put("label", a.label).put("role", a.role).put("text", a.text)
+        is RelayAction.Scroll -> JSONObject().put("kind", "scroll").put("direction", a.direction).put("target", a.target ?: JSONObject.NULL)
+        is RelayAction.TapLabel -> JSONObject().put("kind", "tap_label").put("label", a.label)
+        RelayAction.Back -> JSONObject().put("kind", "back")
+        RelayAction.Home -> JSONObject().put("kind", "home")
+        is RelayAction.PressKey -> JSONObject().put("kind", "press_key").put("key", a.key)
+        RelayAction.DescribeScreen -> JSONObject().put("kind", "describe_screen")
+        else -> throw IllegalArgumentException("not a UI action: $a")
     }
 
     fun decision(o: JSONObject): Decision = when (o.getString("decision")) {

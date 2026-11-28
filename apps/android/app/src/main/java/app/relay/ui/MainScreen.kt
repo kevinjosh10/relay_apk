@@ -60,10 +60,12 @@ fun MainScreen(
     onRequestMic: () -> Unit,
     onRequestNotifications: () -> Unit,
     onOpenAccessibility: () -> Unit,
+    initialTab: Int = 0,
+    onBack: (() -> Unit)? = null,
 ) {
     val c = LocalColors.current
     val state by host.state.collectAsState()
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
 
     Column(
         Modifier.fillMaxSize().background(c.background).safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
@@ -74,6 +76,7 @@ fun MainScreen(
             Label(if (state.listening) "Listening" else "Off", color = if (state.listening) c.info else c.textSecondary)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            onBack?.let { Pill("Back", it) }
             Pill("History", { tab = 0 }, selected = tab == 0)
             Pill("API setup", { tab = 1 }, selected = tab == 1)
         }
@@ -95,8 +98,8 @@ fun MainScreen(
                 }
             }
         }
-        if (state.total > 0) {
-            Label("Step ${state.step} of ${state.total} · ${state.stepText}", Modifier.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = c.info)
+        if (state.step > 0) {
+            Label((if (state.total > 0) "Step ${state.step} of ${state.total} · " else "Step ${state.step} · ") + state.stepText, Modifier.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = c.info)
         }
         CommandBox(onSubmit = host::submit)
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,12 +164,34 @@ private fun HistoryTab(
                 }
             }
         }
-        items(entries, key = { it.id }) { HistoryRow(it) }
+        items(groupRequests(entries), key = { it.first().id }) { TranscriptCard(it) }
+    }
+}
+
+/** Consecutive History steps of the same request (same words, close in time) form one transcript. */
+private fun groupRequests(entries: List<HistoryEntry>): List<List<HistoryEntry>> {
+    val groups = mutableListOf<MutableList<HistoryEntry>>()
+    for (e in entries) {
+        val g = groups.lastOrNull()
+        if (g != null && g.last().utterance == e.utterance && kotlin.math.abs(g.last().at - e.at) < 10 * 60_000) g += e else groups += mutableListOf(e)
+    }
+    return groups
+}
+
+/** One request: what was asked, the overall result, and — expanded — every step with what was verified. */
+@Composable
+private fun TranscriptCard(steps: List<HistoryEntry>) {
+    var open by rememberSaveable(steps.first().id) { mutableStateOf(false) }
+    val ordered = steps.sortedBy { it.at }
+    val final = ordered.last()
+    Column(Modifier.fillMaxWidth().androidxClickable(if (open) "Hide steps" else "Show ${ordered.size} steps") { open = !open }) {
+        HistoryRow(final.copy(description = "\u201c${final.utterance}\u201d"), headline = true, count = ordered.size)
+        if (open) Column(Modifier.padding(start = 50.dp)) { ordered.forEach { HistoryRow(it) } }
     }
 }
 
 @Composable
-private fun HistoryRow(e: HistoryEntry) {
+private fun HistoryRow(e: HistoryEntry, headline: Boolean = false, count: Int = 1) {
     val c = LocalColors.current
     val (glyph, color, state) = when (e.outcome) {
         Outcome.Completed -> Triple("✓", c.success, "Done")
@@ -183,7 +208,7 @@ private fun HistoryRow(e: HistoryEntry) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             BasicText(e.description, style = style(RelayTokens.Type.headline), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Label("$state · ${e.detail}", Modifier.padding(top = 4.dp))
+            Label(if (headline) "$state · $count ${if (count == 1) "step" else "steps"}" else "$state · ${e.detail}", Modifier.padding(top = 4.dp))
         }
         Label(time, Modifier.padding(start = 12.dp))
     }

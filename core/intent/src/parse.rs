@@ -1,5 +1,5 @@
 use crate::catalog::{self, Site, SITES};
-use crate::model::{Action, MediaCommand, Plan, VolumeChange};
+use crate::model::{Action, Key, MediaCommand, Plan, ScrollDirection, VolumeChange};
 use crate::text::{after_prefix, drop_article, fold, starts_with_word, strip_fillers, tidy};
 
 /// What earlier clauses in the same utterance established ("open yt and go to shorts").
@@ -34,7 +34,8 @@ const COMMAND_STARTS: &[&str] = &[
     "switch to", "switch back to", "bring up", "show me", "close", "quit", "exit", "search", "look up",
     "google", "find", "type", "dictate", "write", "play", "pause", "resume", "skip", "next", "previous",
     "volume", "turn", "mute", "unmute", "louder", "quieter", "what", "who", "when", "where", "why", "how",
-    "tell me", "stop", "cancel",
+    "tell me", "stop", "cancel", "tap", "press", "click", "select", "choose", "hit", "scroll", "go back",
+    "go home", "read",
 ];
 
 const SEPARATORS: &[&str] = &[", and then ", " and then ", ", then ", ", and ", " then ", " and ", ", "];
@@ -75,6 +76,9 @@ fn parse_clause(clause: &str, ctx: &mut Context) -> Option<Action> {
     if let Some(a) = volume_or_media(l) {
         return Some(a);
     }
+    if let Some(a) = screen_command(clause, l) {
+        return Some(a);
+    }
     if let Some(text) = after_prefix(clause, &["type out", "type", "dictate", "write"]) {
         return (!text.is_empty()).then(|| Action::TypeText { text: text.to_string() });
     }
@@ -112,6 +116,54 @@ fn control(l: &str) -> Option<Action> {
         }
         _ => None,
     }
+}
+
+/// Acting on what is on screen without a model: "tap switch camera", "scroll down", "go back",
+/// "press enter", "what's on my screen".
+fn screen_command(clause: &str, l: &str) -> Option<Action> {
+    let l = l.trim_end_matches(['.', '!', '?']);
+    match l {
+        "back" | "go back" | "go back a screen" | "previous screen" | "press back" | "navigate back" => return Some(Action::Back),
+        "home" | "go home" | "go to home" | "go to the home screen" | "home screen" | "show the desktop" | "press home" => {
+            return Some(Action::Home)
+        }
+        "what's on my screen" | "what is on my screen" | "what's on the screen" | "what is on the screen" | "what's on screen"
+        | "what is on screen" | "read the screen" | "read my screen" | "read the page" | "read this" | "describe the screen"
+        | "describe my screen" | "describe this screen" | "where am i" | "what can i do here" | "what can i do"
+        | "what's here" | "what is this" | "what is this screen" | "what am i looking at" | "what should i do next"
+        | "what do i do next" | "what next" => return Some(Action::DescribeScreen),
+        _ => {}
+    }
+    if let Some(rest) = l.strip_prefix("scroll") {
+        let rest = rest.trim();
+        let direction = match rest {
+            "" | "down" | "down a bit" | "down a little" | "further" | "more" => ScrollDirection::Down,
+            "up" | "up a bit" | "up a little" | "back up" => ScrollDirection::Up,
+            "left" => ScrollDirection::Left,
+            "right" => ScrollDirection::Right,
+            _ => return None,
+        };
+        return Some(Action::Scroll { direction, target: None });
+    }
+    if let Some(key) = after_prefix(clause, &["press the", "press", "hit the", "hit"]) {
+        let k = match fold(key).trim_end_matches(" key").trim() {
+            "enter" | "return" => Some(Key::Enter),
+            "tab" => Some(Key::Tab),
+            "escape" | "esc" => Some(Key::Escape),
+            "space" | "spacebar" | "space bar" => Some(Key::Space),
+            "up arrow" | "up" => Some(Key::Up),
+            "down arrow" | "down" => Some(Key::Down),
+            "left arrow" | "left" => Some(Key::Left),
+            "right arrow" | "right" => Some(Key::Right),
+            _ => None,
+        };
+        if let Some(key) = k {
+            return Some(Action::PressKey { key });
+        }
+    }
+    let label = after_prefix(clause, &["tap on", "tap", "click on", "click", "press on", "press", "select", "choose", "hit"])?;
+    let label = drop_article(label.trim().trim_end_matches(" button").trim_end_matches(['.', '!', '?']));
+    (!label.is_empty()).then(|| Action::TapLabel { label: label.to_string() })
 }
 
 fn has_word(l: &str, word: &str) -> bool {
@@ -371,6 +423,21 @@ mod tests {
             Action::OpenUrl { url, .. } | Action::WebSearch { url, .. } => url,
             other => panic!("expected a URL action, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn on_screen_commands_work_offline() {
+        assert_eq!(steps("tap switch camera"), vec![Action::TapLabel { label: "switch camera".into() }]);
+        assert_eq!(steps("press the Shutter button"), vec![Action::TapLabel { label: "Shutter".into() }]);
+        assert_eq!(steps("scroll down"), vec![Action::Scroll { direction: ScrollDirection::Down, target: None }]);
+        assert_eq!(steps("go back"), vec![Action::Back]);
+        assert_eq!(steps("press enter"), vec![Action::PressKey { key: Key::Enter }]);
+        assert_eq!(steps("what's on my screen?"), vec![Action::DescribeScreen]);
+        assert_eq!(steps("where am I"), vec![Action::DescribeScreen]);
+        let s = steps("open camera and tap switch camera");
+        assert_eq!(s[1], Action::TapLabel { label: "switch camera".into() });
+        // "go back to X" still means switching to X.
+        assert!(matches!(steps("go back to youtube")[0], Action::OpenUrl { .. }));
     }
 
     #[test]

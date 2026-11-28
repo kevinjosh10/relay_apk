@@ -3,7 +3,7 @@
     <string name="app_name">Relay</string>
     <string name="accessibility_label">Relay</string>
     <string name="accessibility_summary">Press volume up and volume down together to start or stop listening.</string>
-    <string name="accessibility_description">Relay is a voice assistant built for blind and low-vision people. With this on, pressing volume up and volume down together turns listening on or off, Relay shows its edge light while it is on, types what you dictate into the field you are in, and checks which app is in front so it can tell you whether an action worked. Relay never reads password fields and never acts without your request.</string>
+    <string name="accessibility_description">Relay is a voice assistant built for blind and low-vision people. With this on, pressing volume up and volume down together turns listening on or off, and Relay shows its edge light while it is on. When you ask, Relay reads what is on the screen, tells you what is there and what you can do, and presses, scrolls and types in the app in front for you, checking each step worked. Anything that could send, pay, delete or change something is read back for your yes first. Relay never reads or types into password fields, and only sends screen contents to an AI provider if you allow it.</string>
     <string name="channel_listening">Listening</string>
     <string name="notification_listening">Relay is listening</string>
     <string name="notification_listening_text">Press volume up and down together, or tap Stop, to turn it off.</string>

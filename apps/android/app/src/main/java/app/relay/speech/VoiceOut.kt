@@ -45,6 +45,24 @@ class VoiceOut(context: Context) {
 
     suspend fun isReady() = ready.await()
 
+    @Volatile private var attrs: AudioAttributes = attributes
+
+    /**
+     * Speech speed, language and where the voice goes. [privateAudio] keeps Relay off the
+     * loudspeaker (earpiece / headphones); [accessibilityStream] lets TalkBack's volume and ducking apply.
+     */
+    fun configure(rate: Float, language: String?, privateAudio: Boolean, accessibilityStream: Boolean) {
+        tts.setSpeechRate(rate.coerceIn(0.5f, 2f))
+        language?.let { tag -> java.util.Locale.forLanguageTag(tag).takeIf { tts.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }?.let { tts.language = it } }
+        val usage = when {
+            privateAudio -> AudioAttributes.USAGE_VOICE_COMMUNICATION
+            accessibilityStream -> AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY
+            else -> AudioAttributes.USAGE_ASSISTANT
+        }
+        attrs = AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        tts.setAudioAttributes(attrs)
+    }
+
     /** Speaks with the phone's voice; true when finished, false when interrupted or unavailable. */
     suspend fun speak(text: String): Boolean {
         if (text.isBlank()) return true
@@ -66,7 +84,7 @@ class VoiceOut(context: Context) {
             val pcm = Wav.parse(clip) ?: throw IllegalArgumentException("The voice sent audio that isn't PCM WAV.")
             val t = withContext(Dispatchers.IO) {
                 AudioTrack.Builder()
-                    .setAudioAttributes(attributes)
+                    .setAudioAttributes(attrs)
                     .setAudioFormat(
                         AudioFormat.Builder().setSampleRate(pcm.sampleRate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setChannelMask(if (pcm.channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO).build(),

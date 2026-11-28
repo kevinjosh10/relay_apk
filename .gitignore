@@ -99,3 +99,8 @@ tests/acceptance/runs/**/recordings/
 
 # Installer build output
 packaging/windows/out/
+
+# Android scenario runner scratch output (final results are committed)
+tests/android/smoke*.jsonl
+tests/android/*.log
+tests/android/__pycache__/

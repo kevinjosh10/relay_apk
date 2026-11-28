@@ -41,12 +41,15 @@ class CloudSpeech(
     private val allowCloud: () -> Boolean,
     private val readKey: (String) -> String?,
     private val base64: (String) -> ByteArray = { Base64.decode(it, Base64.DEFAULT) },
+    /** FreeLLMAPI's address, shared with reasoning (its key is bound to that one address). */
+    private val freeUrl: () -> String? = { null },
 ) {
     companion object {
         val Catalog = listOf(
             SpeechProviderInfo("android", "This phone", SpeechProtocol.Device, "", "", "", "", "", Int.MAX_VALUE),
             SpeechProviderInfo("openai", "OpenAI", SpeechProtocol.OpenAi, "https://api.openai.com/v1", "openai", "gpt-transcribe", "gpt-4o-mini-tts", "alloy", 4096),
             SpeechProviderInfo("sarvam", "Sarvam AI", SpeechProtocol.Sarvam, "https://api.sarvam.ai", "sarvam", "saaras:v4", "bulbul:v3", "shubh", 2500),
+            SpeechProviderInfo("freellmapi", "FreeLLMAPI", SpeechProtocol.OpenAi, "", "freellmapi", "auto", "auto", "alloy", 4096),
             // Its own key, never the custom reasoning key: the speech address is typed separately.
             SpeechProviderInfo("custom", "Custom OpenAI-compatible", SpeechProtocol.OpenAi, "", "custom-speech", "whisper-1", "tts-1", "alloy", 4096),
         )
@@ -153,7 +156,14 @@ class CloudSpeech(
         else SpeechResult(false, "${p.name} sent audio Relay can't play.")
     }
 
-    private fun endpoint(p: SpeechProviderInfo) = EndpointPolicy.resolve(if (p.id == "custom") settings().customBaseUrl else p.baseUrl, allowCloud())
+    private fun endpoint(p: SpeechProviderInfo) = EndpointPolicy.resolve(
+        when (p.id) {
+            "custom" -> settings().customBaseUrl
+            "freellmapi" -> freeUrl()
+            else -> p.baseUrl
+        },
+        allowCloud(),
+    )
 
     private fun auth(p: SpeechProviderInfo, key: String) =
         if (p.protocol == SpeechProtocol.Sarvam) mapOf("api-subscription-key" to key) else mapOf("Authorization" to "Bearer $key")

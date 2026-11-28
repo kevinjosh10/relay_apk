@@ -80,6 +80,62 @@ const MAX_TEXT: usize = 2000;
 const MAX_QUERY: usize = 500;
 const MAX_URL: usize = 2048;
 const MAX_LABEL: usize = 80;
+/// Longest on-screen element label carried into a UI action.
+const MAX_UI_LABEL: usize = 200;
+/// Highest element number a screen snapshot hands out.
+const MAX_TARGET: u32 = 2000;
+
+/// Element roles the platforms report in screen snapshots.
+pub const UI_ROLES: &[&str] = &[
+    "button", "link", "field", "password", "switch", "checkbox", "radio", "tab", "menu", "item", "image",
+    "text", "list", "slider", "heading", "other",
+];
+
+fn ui_target(target: u32, label: &str, role: &str) -> Result<(), String> {
+    if target == 0 || target > MAX_TARGET {
+        return Err("That isn't an element on the screen.".to_string());
+    }
+    if label.chars().count() > MAX_UI_LABEL || label.chars().any(char::is_control) {
+        return Err("That element's name can't be used.".to_string());
+    }
+    if !UI_ROLES.contains(&role) {
+        return Err(format!("\u{201c}{}\u{201d} isn't a kind of element I know.", short(role)));
+    }
+    Ok(())
+}
+
+/// Words on a button that mean pressing it can spend money, send something, delete something,
+/// change who can access what, or otherwise be hard to undo. Checked on the element's REAL label
+/// (from the screen, never from a model). Such presses always need the user's confirmation.
+const RISKY_WORDS: &[&str] = &[
+    "send", "pay", "payment", "buy", "purchase", "order", "checkout", "transfer", "donate", "tip", "subscribe",
+    "upgrade", "delete", "remove", "erase", "discard", "uninstall", "install", "format", "reset", "wipe",
+    "submit", "post", "publish", "tweet", "share", "upload", "forward", "call", "dial", "video call",
+    "accept", "approve", "allow", "grant", "confirm", "agree", "authorize", "authorise", "unlock",
+    "block", "report", "unfollow", "unsubscribe", "leave", "end call", "log out", "logout", "sign out",
+    "book", "reserve", "withdraw", "deposit", "redeem", "claim", "trade", "sell", "bid",
+];
+
+/// True when pressing an element with this label must be confirmed first (see [`RISKY_WORDS`]).
+#[must_use]
+pub fn is_risky_label(label: &str) -> bool {
+    // Only the element's NAME counts (its first few words before any comma): a list row like
+    // "555-1003, can you send me the address?" carries message text that must not make opening it risky.
+    let lower = label.to_lowercase();
+    let head: String = lower.split(',').next().unwrap_or("").to_string();
+    let words: Vec<&str> = head.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(4).collect();
+    let joined = words.join(" ");
+    let money = head.chars().any(|c| matches!(c, '\u{20b9}' | '$' | '\u{20ac}' | '\u{a3}' | '\u{a5}'))
+        || words.iter().any(|w| matches!(*w, "rs" | "inr" | "usd" | "rupees" | "dollars"));
+    money
+        || RISKY_WORDS.iter().any(|r| {
+            if r.contains(' ') {
+                format!(" {joined} ").contains(&format!(" {r} "))
+            } else {
+                words.iter().any(|w| w == r || (w.len() > r.len() + 1 && w.starts_with(r) && (w.ends_with("ing") || w.ends_with('s') || w.ends_with("ed"))))
+            }
+        })
+}
 
 /// `Ok(())` when the action is safe to hand to policy; otherwise a reason fit to tell the user.
 pub fn validate(action: &Action) -> Result<(), String> {
@@ -113,6 +169,49 @@ pub fn validate(action: &Action) -> Result<(), String> {
             } else {
                 Ok(())
             }
+        }
+        Action::Tap { target, label, role } | Action::LongPress { target, label, role } => ui_target(*target, label, role),
+        Action::SetText { target, label, role, text } => {
+            ui_target(*target, label, role)?;
+            if role == "password" {
+                return Err("That's a password field. You type passwords yourself; I never do.".to_string());
+            }
+            if text.chars().count() > MAX_TEXT || text.chars().any(|c| c.is_control() && c != '\n') {
+                return Err("That text is too long or contains control characters.".to_string());
+            }
+            Ok(())
+        }
+        Action::Scroll { target, .. } => match target {
+            Some(t) if *t > MAX_TARGET => Err("That isn't an element on the screen.".to_string()),
+            _ => Ok(()),
+        },
+        Action::TapLabel { label } => {
+            if label.trim().is_empty() || label.chars().count() > MAX_UI_LABEL {
+                Err("Say the name of the button to press.".to_string())
+            } else {
+                Ok(())
+            }
+        }
+        Action::Back | Action::Home | Action::PressKey { .. } | Action::DescribeScreen => Ok(()),
+        Action::ComposeMessage { channel, to, text } => {
+            let to = to.trim();
+            let ok_to = match channel {
+                crate::model::Channel::Sms => {
+                    let digits = to.chars().filter(char::is_ascii_digit).count();
+                    (3..=15).contains(&digits) && to.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | ' ' | '(' | ')'))
+                }
+                crate::model::Channel::Email => {
+                    to.len() <= 254 && to.split('@').count() == 2 && to.split('@').all(|p| !p.is_empty())
+                        && to.rsplit('@').next().is_some_and(|d| d.contains('.')) && !to.chars().any(|c| c.is_whitespace() || matches!(c, '<' | '>' | '?' | '&' | '%' | '/' | '\\' | '"'))
+                }
+            };
+            if !ok_to {
+                return Err(format!("\u{201c}{}\u{201d} isn't a number or address I can write to.", short(to)));
+            }
+            if text.trim().is_empty() || text.chars().count() > MAX_TEXT || text.chars().any(|c| c.is_control() && c != '\n') {
+                return Err("That message is empty, too long or has control characters.".to_string());
+            }
+            Ok(())
         }
         Action::CloseActiveWindow
         | Action::Volume { .. }
@@ -248,6 +347,19 @@ mod tests {
         assert!(!is_known_site("http://www.youtube.com/"));
         assert!(is_known_site("https://YouTube.com"));
         assert!(is_known_site("https://www.google.com/"));
+    }
+
+    #[test]
+    fn messages_go_only_to_real_numbers_and_addresses() {
+        use crate::model::Channel;
+        let ok = |channel, to: &str| validate(&Action::ComposeMessage { channel, to: to.into(), text: "hi".into() }).is_ok();
+        assert!(ok(Channel::Sms, "5551001"));
+        assert!(ok(Channel::Sms, "+91 98765 43210"));
+        assert!(!ok(Channel::Sms, "12"));
+        assert!(!ok(Channel::Sms, "5551001?body=x"));
+        assert!(ok(Channel::Email, "priya@example.com"));
+        assert!(!ok(Channel::Email, "a@b.com?bcc=c@d.com"));
+        assert!(!ok(Channel::Email, "not an address"));
     }
 
     #[test]

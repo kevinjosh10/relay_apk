@@ -28,6 +28,16 @@ interface ScreenAccess {
     fun home(): Boolean
     /** Appends text to the focused, non-password field; returns the field's text afterwards, or why not. */
     fun typeIntoFocused(text: String): TypeResult
+    /** The app in front as numbered elements; null when it can't be read (or it's Relay itself). */
+    fun snapshot(): Screen?
+    /** Press (or press and hold) element [id] of the last snapshot; null when done, else why not. */
+    suspend fun tap(id: Int, long: Boolean): String?
+    /** Replace the text of field [id]; (why not, field text afterwards). */
+    fun setText(id: Int, text: String): Pair<String?, String?>
+    suspend fun scroll(direction: String, id: Int?): String?
+    fun pressEnter(): String?
+    /** Briefly outline element [id] so a sighted user sees what Relay is about to press. */
+    fun highlight(id: Int) {}
 }
 
 sealed interface TypeResult {
@@ -68,6 +78,17 @@ class Executor(
             ActionResult(if (it.ok) Outcome.Completed else Outcome.Failed, it.message, if (it.ok) "answered by the reasoning provider" else "reasoning unavailable")
         }
         RelayAction.Stop, RelayAction.StopListening -> ActionResult(Outcome.Completed, "", "handled by the assistant")
+        is RelayAction.Tap -> onScreen("press ${action.label}") { s -> s.highlight(action.target); delay(220); s.tap(action.target, long = false) }
+        is RelayAction.LongPress -> onScreen("press and hold ${action.label}") { s -> s.highlight(action.target); delay(220); s.tap(action.target, long = true) }
+        is RelayAction.Scroll -> onScreen("scroll") { s -> s.scroll(action.direction, action.target) }
+        is RelayAction.SetText -> fill(action)
+        is RelayAction.ComposeMessage -> compose(action)
+        RelayAction.Back -> back()
+        RelayAction.Home -> home()
+        is RelayAction.PressKey -> if (action.key == "enter") onScreen("press Enter") { s -> s.pressEnter() }
+            else ActionResult(Outcome.Failed, "Phones don't have a ${action.key} key I can press.", "key ${action.key} not available on Android")
+        // Resolved to a real element (Tap) or answered by the assistant before execution.
+        is RelayAction.TapLabel, RelayAction.DescribeScreen -> ActionResult(Outcome.Failed, "I couldn't find that on the screen.", "not resolved")
         is RelayAction.Unknown -> ActionResult(Outcome.Failed, "I can't do that on this phone yet.", "unknown action ${action.kind}")
     }
 
@@ -122,6 +143,63 @@ class Executor(
         val changed = waitFor(1500) { s.windowChanges != before }
         return if (changed) ActionResult(Outcome.Completed, "Went back.", "window changed")
         else ActionResult(Outcome.Pending, "I pressed back, but the screen didn't seem to change.", "no window change observed")
+    }
+
+    /**
+     * Do something on screen and check that the screen changed. Unchanged is reported honestly
+     * ("not confirmed"); the agent loop then looks again and decides what to do next.
+     */
+    private suspend fun onScreen(what: String, act: suspend (ScreenAccess) -> String?): ActionResult {
+        val s = screen() ?: return needAccessibility(what)
+        val before = s.snapshot()?.signature
+        val pkgBefore = s.foregroundPackage
+        act(s)?.let { reason -> return ActionResult(Outcome.Failed, reason, "refused: $what") }
+        val changed = waitFor(1500) { s.foregroundPackage != pkgBefore || s.snapshot()?.signature != before }
+        return if (changed) ActionResult(Outcome.Completed, "", "screen changed after $what")
+        else ActionResult(Outcome.Pending, "", "no visible change after $what")
+    }
+
+    private suspend fun fill(a: RelayAction.SetText): ActionResult {
+        val s = screen() ?: return needAccessibility("fill in ${a.label}")
+        val (why, text) = s.setText(a.target, a.text)
+        if (why != null) return ActionResult(Outcome.Failed, why, "not filled")
+        return if (text == a.text) ActionResult(Outcome.Completed, "", "field text read back")
+        else ActionResult(Outcome.Pending, "I filled it, but the field shows something different.", "read back did not match")
+    }
+
+    /** Opens the default SMS or email app on a new message with the text already written (not sent). */
+    private suspend fun compose(a: RelayAction.ComposeMessage): ActionResult {
+        val intent = if (a.channel == "email") {
+            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).putExtra(Intent.EXTRA_EMAIL, arrayOf(a.to)).putExtra(Intent.EXTRA_TEXT, a.text)
+        } else {
+            Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", a.to.filter { it.isDigit() || it == '+' }, null)).putExtra("sms_body", a.text)
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val handler = intent.resolveActivity(context.packageManager)
+            ?: return ActionResult(Outcome.Failed, "There's no ${if (a.channel == "email") "email" else "messaging"} app to write with.", "no handler")
+        return try {
+            context.startActivity(intent)
+            verifyForeground(handler.packageName, "", "the message")
+        } catch (e: ActivityNotFoundException) {
+            ActionResult(Outcome.Failed, "I couldn't open a new message.", "activity not found")
+        }
+    }
+
+    private suspend fun home(): ActionResult {
+        val s = screen() ?: return needAccessibility("go home")
+        val before = s.foregroundPackage
+        if (!s.home()) return ActionResult(Outcome.Failed, "Android didn't let me go to the home screen.", "global action refused")
+        return if (waitFor(2000) { s.foregroundPackage != before }) ActionResult(Outcome.Completed, "", "home screen")
+        else ActionResult(Outcome.Pending, "", "foreground unchanged")
+    }
+
+    /** True when [name] matches an installed app well enough to open it without asking. */
+    fun knowsApp(name: String): Boolean {
+        if (apps.apps.isEmpty()) apps.refresh()
+        if (apps.byName(name) != null) return true
+        // Only a near-exact name opens an app directly ("crome" -> Chrome). "display settings" or
+        // "selfie mode" are things to do INSIDE an app: the screen agent handles those.
+        val best = runCatching { core.resolveName(name, apps.apps.map { it.name }, 1) }.getOrNull()?.firstOrNull()
+        return best != null && best.score >= 0.85f
     }
 
     private suspend fun openUrl(url: String, label: String): ActionResult {

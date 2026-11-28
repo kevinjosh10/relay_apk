@@ -28,6 +28,60 @@ pub enum Action {
     Stop,
     /// Turn always-on listening off.
     StopListening,
+
+    // ---- Acting inside apps, on what is on screen (the screen agent). `target` is the element's
+    // number in the platform's current screen snapshot; `label` and `role` are filled in by the
+    // platform from that snapshot (never taken from a model), so policy judges the real element.
+    /// Press an on-screen element.
+    Tap { target: u32, label: String, role: String },
+    /// Press and hold an on-screen element.
+    LongPress { target: u32, label: String, role: String },
+    /// Replace the text of a specific field.
+    SetText { target: u32, label: String, role: String, text: String },
+    /// Scroll the screen, or one scrollable element when `target` is given.
+    Scroll { direction: ScrollDirection, target: Option<u32> },
+    /// Press an element named by the user ("tap switch camera"); the platform finds it on screen.
+    TapLabel { label: String },
+    /// Go back one screen.
+    Back,
+    /// Go to the home screen / desktop.
+    Home,
+    /// Press a key in the app in front.
+    PressKey { key: Key },
+    /// Say what is on screen and what can be done there.
+    DescribeScreen,
+    /// Open a new message to `to` with `text` already written, WITHOUT sending it: the platform
+    /// opens the default SMS or email app; sending is a separate press of its Send button.
+    ComposeMessage { channel: Channel, to: String, text: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Channel {
+    Sms,
+    Email,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScrollDirection {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Key {
+    Enter,
+    Tab,
+    Escape,
+    Space,
+    Up,
+    Down,
+    Left,
+    Right,
 }
 
 impl Action {
@@ -60,6 +114,36 @@ impl Action {
             Action::Ask { question } => format!("Answer \u{201c}{question}\u{201d}"),
             Action::Stop => "Stop".to_string(),
             Action::StopListening => "Stop listening".to_string(),
+            Action::Tap { label, .. } => format!("Press \u{201c}{label}\u{201d}"),
+            Action::LongPress { label, .. } => format!("Press and hold \u{201c}{label}\u{201d}"),
+            Action::SetText { label, text, .. } => format!("Fill \u{201c}{label}\u{201d} with \u{201c}{text}\u{201d}"),
+            Action::Scroll { direction, .. } => format!("Scroll {}", match direction {
+                ScrollDirection::Up => "up",
+                ScrollDirection::Down => "down",
+                ScrollDirection::Left => "left",
+                ScrollDirection::Right => "right",
+            }),
+            Action::TapLabel { label } => format!("Press \u{201c}{label}\u{201d}"),
+            Action::Back => "Go back".to_string(),
+            Action::Home => "Go to the home screen".to_string(),
+            Action::PressKey { key } => format!("Press {}", match key {
+                Key::Enter => "Enter",
+                Key::Tab => "Tab",
+                Key::Escape => "Escape",
+                Key::Space => "Space",
+                Key::Up => "the up arrow",
+                Key::Down => "the down arrow",
+                Key::Left => "the left arrow",
+                Key::Right => "the right arrow",
+            }),
+            Action::DescribeScreen => "Describe the screen".to_string(),
+            Action::ComposeMessage { channel, to, text } => format!(
+                "Write {} to {to}: \u{201c}{text}\u{201d}",
+                match channel {
+                    Channel::Sms => "a text",
+                    Channel::Email => "an email",
+                }
+            ),
         }
     }
 }
