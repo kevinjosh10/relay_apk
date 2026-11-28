@@ -1,0 +1,37 @@
+{
+  "$comment": "Fonts Relay uses. 'committed' fonts live in this repo (OFL). 'fetched' fonts are licensed for embedding in apps but must NOT be redistributed through a public repository (ITF Free Font License 2.0 §02), so they are downloaded from the official source by scripts/brand/fetch_fonts.py on each machine/CI and are gitignored.",
+  "fonts": [
+    {
+      "family": "General Sans",
+      "role": "titles and text",
+      "licence": "ITF Free Font License 2.0 (Fontshare) — app embedding allowed; public redistribution and modification (incl. subsetting/format conversion) forbidden",
+      "mode": "fetched",
+      "source": "https://api.fontshare.com/v2/fonts/download/general-sans",
+      "files": {
+        "GeneralSans_Complete/Fonts/TTF/GeneralSans-Variable.ttf": "general-sans/GeneralSans-Variable.ttf",
+        "GeneralSans_Complete/Fonts/TTF/GeneralSans-VariableItalic.ttf": "general-sans/GeneralSans-VariableItalic.ttf",
+        "GeneralSans_Complete/License/FFL.txt": "general-sans/FFL.txt"
+      },
+      "sha256_prefix": {
+        "general-sans/GeneralSans-Variable.ttf": "4b2539d9ed3367e8",
+        "general-sans/GeneralSans-VariableItalic.ttf": "4aa0c20dbb593ad8"
+      }
+    },
+    {
+      "family": "DM Mono",
+      "role": "uppercase labels, codes",
+      "licence": "SIL Open Font License 1.1",
+      "mode": "committed",
+      "source": "https://github.com/google/fonts/tree/main/ofl/dmmono",
+      "files": ["dm-mono/DMMono-Light.ttf", "dm-mono/DMMono-Regular.ttf", "dm-mono/DMMono-Medium.ttf", "dm-mono/OFL.txt"]
+    },
+    {
+      "family": "Lexend",
+      "role": "source for the 'relay' wordmark outlines only (not shipped in apps)",
+      "licence": "SIL Open Font License 1.1",
+      "mode": "committed",
+      "source": "https://github.com/google/fonts/tree/main/ofl/lexend",
+      "files": ["lexend/Lexend-Variable.ttf", "lexend/OFL.txt"]
+    }
+  ]
+}

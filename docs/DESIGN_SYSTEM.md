@@ -1,25 +1,62 @@
 # Design system
 
-Status: **Phase 0 — brand inspection complete; tokens, typography and assets land in Phase 1a.**
+Status: **Phase 1a — tokens v4, fonts, wordmark and brand assets in place.** Platform themes consume them from Phase 1c (Android) and 1d (Windows, macOS).
 
-## Brand inspection (Phase 0)
+Source of truth: `design/tokens/tokens.json` → `scripts/design/generate_tokens.py` → `design/tokens/generated/` (Kotlin, XAML ×2, Swift, CSS, contrast report). Never edit generated files. Visual reference: `design/preview/index.html` — the real app structure in its honest first-run state (serve `design/` locally; run `scripts/brand/fetch_fonts.py` first).
 
-Supplied asset: one raster logo, white mark on a black field, ~760 × 662 px. No font files or colour references were supplied.
+## Direction (owner, 2026-11-28 — `PRODUCT_SPEC.md` Addendum C)
 
-Observations:
+Follow the owner's references, do not invent: an editorial list (huge numerals, items fading through greys, tiny uppercase mono labels, hairline rules), the Aeonik type specimen, and Noctra (uppercase mono, numbered rows). Dark only, neutral greys, high-contrast mode. X pill buttons and shapes. Apple-grade springs. No fake data, no feature showcase: the app opens on **History**; the only other primary surface is **API setup**.
 
-- The mark shows two figures in motion, hand in hand — one reaching back and pulling the other forward. It reads as *assistance* and *handoff*, which is the product's meaning.
-- The mark is strictly **monochrome**. That is an accessibility asset: it reproduces identically in light, dark and forced-colour (Windows High Contrast) modes, and never depends on colour to be recognised.
-- The forms are organic and hand-drawn, with no straight segments. Typography should be humanist rather than geometric so text and mark feel like one voice.
+## Brand
 
-Rules carried forward:
+| Asset | Rule |
+|---|---|
+| Mark (two figures) | master `design/brand/logo/relay-mark-original.png`, never edited; derived formats via `scripts/brand/build_logo_assets.py` (trace IoU 0.994, pending owner review). One colour. |
+| Wordmark | lowercase "relay", Lexend 700 converted to one outline path (`design/brand/wordmark/relay-wordmark.svg`, `currentColor`) by `scripts/brand/build_wordmark.py`. Never typeset live. |
 
-1. The logo is preserved as supplied. Derived assets (transparent PNGs, launcher icons, any vector trace) are reproductions for technical formats and are labelled as such; a vector trace stays "pending owner review" until approved.
-2. Colour never carries meaning on its own (WCAG 1.4.1). Every state has a text or shape signal too.
-3. The mark is always rendered as a single colour: foreground-on-background in the current theme.
+## Colour (neutral greys only — enforced)
 
-## Owner direction (2026-11-28)
+| Role | Default | High contrast | Use |
+|---|---|---|---|
+| `background` | `#161616` | `#000000` | canvas (neutral charcoal) |
+| `surface` | `#1E1E1E` | `#000000` | selected tab, panels, sheets |
+| `surfaceHover` | `#242424` | `#1A1A1A` | hover / pressed |
+| `onBackground` | `#EDEDED` | `#FFFFFF` | newest / primary text |
+| `textSecondary` | `#A3A3A3` | `#FFFFFF` | supporting text, labels |
+| `textTertiary` | `#808080` | `#E0E0E0` | oldest fade step; on `background` only |
+| `divider` | `#2E2E2E` | `#8A8A8A` | hairline rules |
+| `outline` | `#6E6E6E` | `#FFFFFF` | pill borders, inputs, selected ring |
+| `primary` / `onPrimary` | `#EDEDED` / `#161616` | `#FFFFFF` / `#000000` | filled / pressed pill |
+| `focusRing` | `#EDEDED` | `#FFFFFF` | 2-unit ring, 2-unit offset |
 
-- **Colour: black and white only.** The interface is monochrome. States (error, destructive, success, selected) are signalled by icon, text, weight and shape — never by hue. This matches the mark and makes WCAG 1.4.1 automatic.
-- **Shape, controls and motion take X (Twitter)'s current UI as the reference:** fully rounded pill buttons, filled-primary / outlined-secondary hierarchy, circular avatar-style containers, hairline dividers instead of cards, a large circular primary action, short and restrained motion.
-- **Fonts:** pending owner confirmation. X's own typeface (Chirp) is proprietary and cannot be bundled, so an openly licensed alternative is chosen.
+The **fade ramp** `onBackground → textSecondary → textTertiary` carries hierarchy in lists (newest brightest), as in the reference. `textTertiary` is the lowest grey allowed for readable text (4.58:1). 26 checked pairs pass: `design/tokens/generated/contrast-report.md`. Every state is also shown by shape (ring, fill, ✓ ⚠ ◌), never by tone alone. Windows contrast themes use the user's system colours.
+
+## Typography
+
+| Style | Size / line | Weight | Face | Use |
+|---|---|---|---|---|
+| `numeral` | 120 / 104, −4.8 | 300 | General Sans, tabular | real counts only (e.g. actions done) |
+| `display` | 44 / 48, −0.9 | 400 | General Sans | screen statement, history entries |
+| `title` | 28 / 32, −0.3 | 500 | General Sans | row names |
+| `headline` | 20 / 24 | 500 | General Sans | section heads |
+| `body` / `bodyStrong` | 15 / 22 | 400 / 600 | General Sans | text |
+| `button` | 15 / 20 | 500 | General Sans | pills, tabs |
+| `amount` | 15 / 22 | 500 | General Sans, tabular | money, quantities |
+| `label` | 12 / 16, +0.5, UPPERCASE | 400 | DM Mono | `NO — 01`, field labels, facts |
+| `caption` | 13 / 18, +0.3, UPPERCASE | 400 | DM Mono | status lines |
+
+Uppercase is display-only; screen readers get the real case. Indic scripts fall back to OS fonts (Windows Nirmala UI verified for all nine). Font licences: ADR-0005.
+
+## Shape and motion
+
+Pills for buttons and tabs (X); 4 for inputs; 16 for dialogs; 24 for sheets and the desktop palette; full-bleed rows separated by hairlines, no cards. Press 100 ms at scale 0.96; state 200 ms; movement on a spring (response 0.4 s, damping 0.86). Reduced motion: durations → 0, fades → 100 ms.
+
+## Signature surfaces (ADR-0007)
+
+| Surface | Spec |
+|---|---|
+| History (home) | huge numeral of verified actions; newest entries brightest, older ones step down the fade ramp; each entry: what, where, outcome (✓ ⚠ ◌), when. Empty: one sentence. |
+| API setup | numbered rows per capability (speech to text, reasoning, text to speech, vision); state in mono caps; key stored in OS secure storage; connection test shows the real result. |
+| Desktop palette | Ctrl + Alt + Space (Windows); 680 × ≤480, 120 from the top of the active display, radius 24, native material. |
+| Phone edge light | both volume keys toggle listening; 3-unit core + 28-unit glow; opacity 0.15–0.9 following the real microphone level. |

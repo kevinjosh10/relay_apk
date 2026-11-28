@@ -39,7 +39,20 @@ Relay is an accessibility-first, voice-native intelligence layer for **Android, 
 
 ## Commands
 
-Only commands recorded as verified in `docs/PROGRESS.md` are known to work. Phase 0 has none yet; each phase adds its commands here.
+Only commands recorded as verified in `docs/PROGRESS.md` are known to work. A hook requires `uv run` for Python; `--no-project` uses the system interpreter and its installed packages.
+
+```
+uv run --no-project python -P scripts/brand/fetch_fonts.py          # General Sans (licence: never commit it)
+uv run --no-project python -P scripts/design/generate_tokens.py     # validate + regenerate tokens (--check in CI)
+uv run --no-project python -P scripts/brand/build_logo_assets.py    # mark derivatives + trace fidelity gate
+uv run --no-project python -P scripts/brand/build_wordmark.py       # "relay" wordmark outlines
+```
+
+Design preview: `.claude/launch.json` → `design-preview` serves `design/` on 127.0.0.1:8765; open `/preview/index.html`.
+
+## Design rules (owner)
+
+Follow `docs/DESIGN_SYSTEM.md` and the owner's references; never invent a visual style. Confirm fonts with the owner before adopting them. No fake data, not even in specimens. Load the matching skill (e.g. taste-skill) before any design work; owner instructions override a skill where they conflict.
 
 ## Dev-machine quirks (details in docs/ENVIRONMENT.md)
 

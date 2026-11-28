@@ -1,0 +1,8 @@
+{
+  "master_sha256": "e70822bd3ac51d5a5f4b586e6e9988534f3e8d3941ebd577206a476a14760e51",
+  "iou": 0.99388,
+  "min_iou": 0.985,
+  "subpaths": 1,
+  "viewport": 1024,
+  "status": "pending owner review"
+}

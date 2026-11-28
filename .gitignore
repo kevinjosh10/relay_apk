@@ -28,6 +28,9 @@ google-services.json
 GoogleService-Info.plist
 local.properties
 
+# ---- Fonts licensed for app embedding but not public redistribution (fetched by scripts/brand/fetch_fonts.py) ----
+design/brand/fonts/general-sans/
+
 # ---- Models and large binaries (fetched by checksum-verified manifests) ----
 *.gguf
 *.ggml
