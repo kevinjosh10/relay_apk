@@ -39,13 +39,13 @@
                      Foreground="{StaticResource NotchInkDim}" Margin="0,3,0,0" />
           <Grid x:Name="Track" Grid.Row="1" Height="3" Margin="0,10,0,0" ClipToBounds="True">
             <Border Background="{StaticResource NotchTrack}" CornerRadius="1.5" />
-            <Border x:Name="Fill" Background="{StaticResource NotchInk}" CornerRadius="1.5" HorizontalAlignment="Left" Width="0" />
+            <Border x:Name="Fill" Background="{StaticResource Info}" CornerRadius="1.5" HorizontalAlignment="Left" Width="0" />
             <Canvas x:Name="ShimmerHost" HorizontalAlignment="Left" ClipToBounds="True">
               <Rectangle x:Name="Shimmer" Width="60" Height="3">
                 <Rectangle.Fill>
                   <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                     <GradientStop Color="#00F2F2F2" Offset="0" />
-                    <GradientStop Color="#99F2F2F2" Offset="0.5" />
+                    <GradientStop Color="#CC8DB6FF" Offset="0.5" />
                     <GradientStop Color="#00F2F2F2" Offset="1" />
                   </LinearGradientBrush>
                 </Rectangle.Fill>

@@ -101,14 +101,21 @@ public partial class WorkspaceWindow : Window
             Outcome.Pending => ("◌", "waiting"),
             _ => ("◌", "not confirmed"),
         };
+        Brush tone = (Brush)FindResource(e.Outcome switch
+        {
+            Outcome.Completed => "Success",
+            Outcome.Failed => "Danger",
+            Outcome.Pending or Outcome.Unverified => "Warning",
+            _ => "InkTertiary",
+        });
         var grid = new Grid { Margin = new Thickness(0, 0, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var badge = new Grid { Width = 32, Height = 32, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0) };
-        badge.Children.Add(new Ellipse { Stroke = (Brush)FindResource("Outline"), StrokeThickness = 1 });
-        badge.Children.Add(new TextBlock { Text = glyph, Foreground = ink, FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        badge.Children.Add(new Ellipse { Stroke = tone, StrokeThickness = 1.5 });
+        badge.Children.Add(new TextBlock { Text = glyph, Foreground = tone, FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
 
         var text = new StackPanel();
         text.Children.Add(new TextBlock { Text = e.Description, FontSize = 22, Foreground = ink, TextTrimming = TextTrimming.CharacterEllipsis });

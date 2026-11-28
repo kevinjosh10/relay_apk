@@ -40,6 +40,14 @@ pub fn normalize_proposal(action: Action) -> Action {
     }
 }
 
+/// True when the URL's host belongs to a site in Relay's catalog (the only web destinations a
+/// model may open without the user confirming the host).
+#[must_use]
+pub fn is_known_site(url: &str) -> bool {
+    let Some(host) = host_of(url) else { return false };
+    SITES.iter().any(|s| host_of(s.home).is_some_and(|h| h == host || host.ends_with(&format!(".{h}"))))
+}
+
 fn host_of(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
     let host = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
@@ -105,12 +113,20 @@ fn web_url(url: &str) -> Result<(), String> {
     let labels: Vec<&str> = host.split('.').collect();
     let is_ip_literal =
         host.starts_with('[') || labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_digit()));
-    let internal = ["localhost", "local", "lan", "internal", "intranet", "home", "corp", "localdomain"]
+    let internal = [
+        "localhost", "local", "lan", "internal", "intranet", "home", "corp", "localdomain", "arpa", "test", "example",
+        "invalid", "onion",
+    ]
+    .iter()
+    .any(|tld| labels.last() == Some(tld));
+    // Public wildcard-DNS services that resolve any name to a chosen (often private) IP address.
+    let wildcard_dns = ["nip.io", "sslip.io", "xip.io", "localtest.me", "lvh.me", "traefik.me", "nip.direct"]
         .iter()
-        .any(|tld| labels.last() == Some(tld));
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")));
     let host_ok = labels.len() >= 2
         && !is_ip_literal
         && !internal
+        && !wildcard_dns
         && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
         && labels.last().is_some_and(|tld| tld.chars().all(|c| c.is_ascii_alphabetic()));
     if url.len() <= MAX_URL && host_ok && !url.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -167,6 +183,10 @@ mod tests {
             "https://router.local/",
             "https://nas.lan/",
             "https://intranet.corp/",
+            "https://10.0.0.1.nip.io/",
+            "https://anything.sslip.io/",
+            "https://printer.home.arpa/",
+            "https://site.test/",
         ] {
             assert!(validate(&Action::OpenUrl { url: url.into(), label: "x".into() }).is_err(), "{url}");
         }
@@ -187,6 +207,14 @@ mod tests {
             Action::WebSearch { site, .. } => assert_eq!(site, "Google"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn known_sites_are_recognised_by_host() {
+        assert!(is_known_site("https://www.youtube.com/shorts"));
+        assert!(is_known_site("https://mail.google.com/mail/u/0/#inbox"));
+        assert!(!is_known_site("https://evil.example.org/"));
+        assert!(!is_known_site("https://youtube.com.evil.org/"));
     }
 
     #[test]

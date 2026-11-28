@@ -22,6 +22,7 @@ public sealed class RelayHost : IDisposable
     private CancellationTokenSource? _current;
     private TaskCompletionSource<string?>? _pendingAnswer;
     private CancellationTokenSource? _loopStop;
+    private (string Text, float Confidence)? _queued;
     private bool _listening;
 
     public RelayCore Core { get; }
@@ -165,11 +166,14 @@ public sealed class RelayHost : IDisposable
             {
                 if (Assistant.ParseYesNo(text) == false || text.Equals("stop", StringComparison.OrdinalIgnoreCase))
                 {
+                    _queued = null;
                     CancelCurrent();
                 }
                 else
                 {
-                    Log?.Invoke("busy: say “stop” to cancel the current request");
+                    // Never drop a request: run it as soon as the current one finishes (latest wins).
+                    _queued = (text, confidence);
+                    Log?.Invoke($"queued: {text}");
                 }
                 return;
             }
@@ -209,6 +213,16 @@ public sealed class RelayHost : IDisposable
             }
             cts.Dispose();
             BusyChanged?.Invoke(false);
+            (string Text, float Confidence)? next;
+            lock (_gate)
+            {
+                next = _queued;
+                _queued = null;
+            }
+            if (next is { } n)
+            {
+                Submit(n.Text, n.Confidence);
+            }
         }
     }
 

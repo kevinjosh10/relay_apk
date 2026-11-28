@@ -109,3 +109,12 @@ Append-only. Each entry states what was done, the evidence, and what is still un
 - Spoken commands with a real microphone (needs the owner). Recognition is Windows SAPI en-US.
 - The owner's proxy runs on 127.0.0.1 but likely forwards to cloud models; Relay treats loopback as local and cannot see further.
 - Android app (edge light, phone pop) not started; website not started. Directive conflict pending owner answer: hardware-independence directive (no local models) vs. the later universal directive (local inference).
+
+---
+
+## 2026-11-28 — Colour, multi-step end to end, second security pass
+
+- Owner: "use colours too, as in my inspirations". Tokens v5 add semantic colours (success green, danger red, warning amber, info blue; 42 contrast checks pass) and the edge-light palette. Windows shell: outcome rings/glyphs coloured, progress and listening dot in blue; colour always paired with a glyph.
+- Multi-step through the desktop app via UI Automation: "open calculator, then search youtube for relaxing piano and turn the volume down a little" → 3 steps, each verified (Calculator window seen; YouTube results title seen; volume 0.32→0.22 read back); notch showed 1/3, 2/3, 3/3 with a card per step.
+- Bug found and fixed: a command typed while Relay was still speaking was dropped; it is now queued and runs next. (Volume restored to 0.32 afterwards; test Calculator closed via the notch's Yes.)
+- Security review (second pass) fixed: model-proposed text longer than its read-back is refused and line breaks are shown; model-proposed websites outside the known-site catalog need confirmation by real host; denylist adds .arpa/.test/.example/.invalid/.onion and wildcard-DNS services. 63 Rust tests, 21 .NET tests pass.

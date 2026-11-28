@@ -157,7 +157,7 @@ public partial class NotchWindow : Window
         }
         Bars.Opacity = shape == Shape.Listening ? 1 : 0;
         Dot.Opacity = shape == Shape.Listening ? 0 : 1;
-        Dot.Fill = (Brush)FindResource(_listening ? "NotchInk" : "NotchInkDim");
+        Dot.Fill = (Brush)FindResource(_listening ? "Info" : "NotchInkDim");
         if (changed)
         {
             Fade(IdlePanel, idle);
@@ -295,6 +295,13 @@ public partial class NotchWindow : Window
 
     private void ShowToast(StepReport report)
     {
+        Brush tone = (Brush)FindResource(report.Outcome switch
+        {
+            Outcome.Completed => "Success",
+            Outcome.Failed => "Danger",
+            Outcome.Pending or Outcome.Unverified => "Warning",
+            _ => "NotchInkDim",
+        });
         (string glyph, string state) = report.Outcome switch
         {
             Outcome.Completed => ("✓", "done"),
@@ -316,10 +323,10 @@ public partial class NotchWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         var badge = new Grid { Width = 30, Height = 30, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
-        badge.Children.Add(new Ellipse { Stroke = (Brush)FindResource("NotchInkDim"), StrokeThickness = 1 });
+        badge.Children.Add(new Ellipse { Stroke = tone, StrokeThickness = 1.5 });
         badge.Children.Add(new TextBlock
         {
-            Text = glyph, Foreground = (Brush)FindResource("NotchInk"), FontSize = 14, FontWeight = FontWeights.SemiBold,
+            Text = glyph, Foreground = tone, FontSize = 14, FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         });
         var text = new StackPanel();

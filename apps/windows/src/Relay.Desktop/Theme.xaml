@@ -19,6 +19,11 @@
   <SolidColorBrush x:Key="NotchInk" Color="#F2F2F2" />
   <SolidColorBrush x:Key="NotchInkDim" Color="#8C8C8C" />
   <SolidColorBrush x:Key="NotchTrack" Color="#2A2A2A" />
+  <!-- Semantic colours (tokens v5): always paired with a glyph or words, never the only signal. -->
+  <SolidColorBrush x:Key="Success" Color="#3DD68C" />
+  <SolidColorBrush x:Key="Danger" Color="#FF6369" />
+  <SolidColorBrush x:Key="Warning" Color="#FFB224" />
+  <SolidColorBrush x:Key="Info" Color="#4C8DFF" />
 
   <FontFamily x:Key="Sans">pack://application:,,,/Fonts/#General Sans, Segoe UI Variable Text, Segoe UI, Nirmala UI</FontFamily>
   <FontFamily x:Key="Mono">pack://application:,,,/Fonts/#DM Mono, Cascadia Mono, Consolas</FontFamily>
