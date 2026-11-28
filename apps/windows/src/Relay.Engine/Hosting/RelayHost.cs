@@ -22,7 +22,7 @@ public sealed class RelayHost : IDisposable
     private CancellationTokenSource? _current;
     private TaskCompletionSource<string?>? _pendingAnswer;
     private CancellationTokenSource? _loopStop;
-    private (string Text, float Confidence)? _queued;
+    private (string Text, float Confidence, bool FromVoice)? _queued;
     private bool _listening;
 
     public RelayCore Core { get; }
@@ -146,7 +146,7 @@ public sealed class RelayHost : IDisposable
     }
 
     /// <summary>A command typed or spoken. While a question is pending, this is its answer.</summary>
-    public void Submit(string text, float confidence = 1f)
+    public void Submit(string text, float confidence = 1f, bool fromVoice = false)
     {
         text = text.Trim();
         if (text.Length == 0)
@@ -169,10 +169,16 @@ public sealed class RelayHost : IDisposable
                     _queued = null;
                     CancelCurrent();
                 }
+                else if (Assistant.ParseYesNo(text) is not null)
+                {
+                    // A bare yes/no with no question pending is never queued: it must not become
+                    // the answer to some later question.
+                    Log?.Invoke($"ignored \u201c{text}\u201d: no question is waiting");
+                }
                 else
                 {
-                    // Never drop a request: run it as soon as the current one finishes (latest wins).
-                    _queued = (text, confidence);
+                    // Don't drop a request: run it when the current one finishes (latest wins).
+                    _queued = (text, confidence, fromVoice);
                     Log?.Invoke($"queued: {text}");
                 }
                 return;
@@ -213,15 +219,24 @@ public sealed class RelayHost : IDisposable
             }
             cts.Dispose();
             BusyChanged?.Invoke(false);
-            (string Text, float Confidence)? next;
+            // Replay a queued request only if nothing else started meanwhile, no question is
+            // waiting, and (for voice) the user is still listening. Decided under one lock.
+            CancellationTokenSource? replay = null;
+            (string Text, float Confidence, bool FromVoice)? next = null;
             lock (_gate)
             {
-                next = _queued;
+                if (_queued is { } q && _current is null && _pendingAnswer is null && (!q.FromVoice || _listening))
+                {
+                    next = q;
+                    replay = _current = new CancellationTokenSource();
+                }
                 _queued = null;
             }
-            if (next is { } n)
+            if (next is { } n && replay is not null)
             {
-                Submit(n.Text, n.Confidence);
+                Heard?.Invoke(n.Text);
+                BusyChanged?.Invoke(true);
+                _ = RunAsync(n.Text, n.Confidence, replay);
             }
         }
     }
@@ -279,13 +294,14 @@ public sealed class RelayHost : IDisposable
             }
             if (_listening)
             {
-                Submit(heard.Text, heard.Confidence);
+                Submit(heard.Text, heard.Confidence, fromVoice: true);
             }
         }
     }
 
     private void CancelCurrent()
     {
+        _queued = null; // stop, interrupt and stop-listening also cancel anything waiting
         _voice.StopAll();
         _pendingAnswer?.TrySetResult(null);
         _current?.Cancel();

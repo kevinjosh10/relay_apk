@@ -40,12 +40,32 @@ pub fn normalize_proposal(action: Action) -> Action {
     }
 }
 
-/// True when the URL's host belongs to a site in Relay's catalog (the only web destinations a
-/// model may open without the user confirming the host).
+/// True only when the URL's host is EXACTLY a host Relay's catalog uses (home, sections or search)
+/// and the URL carries no redirect. Subdomains are not trusted (many host user content), and
+/// redirect links such as `google.com/url?q=...` count as unknown. Unknown pages need confirmation.
 #[must_use]
 pub fn is_known_site(url: &str) -> bool {
     let Some(host) = host_of(url) else { return false };
-    SITES.iter().any(|s| host_of(s.home).is_some_and(|h| h == host || host.ends_with(&format!(".{h}"))))
+    if looks_like_redirect(url) {
+        return false;
+    }
+    SITES.iter().any(|s| {
+        std::iter::once(s.home)
+            .chain(s.sections.iter().map(|(_, u)| *u))
+            .chain(s.search)
+            .filter_map(host_of)
+            .any(|h| h == host)
+    })
+}
+
+fn looks_like_redirect(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let after_host = lower.splitn(4, '/').nth(3).unwrap_or("");
+    after_host.starts_with("url?")
+        || after_host.contains("redirect")
+        || after_host.contains("=http")
+        || after_host.contains("%3a%2f%2f")
+        || after_host.contains("//")
 }
 
 fn host_of(url: &str) -> Option<String> {
@@ -215,6 +235,9 @@ mod tests {
         assert!(is_known_site("https://mail.google.com/mail/u/0/#inbox"));
         assert!(!is_known_site("https://evil.example.org/"));
         assert!(!is_known_site("https://youtube.com.evil.org/"));
+        assert!(!is_known_site("https://user-content.github.com/"));
+        assert!(!is_known_site("https://www.google.com/url?q=https://evil.example.org"));
+        assert!(!is_known_site("https://www.youtube.com/redirect?q=x"));
     }
 
     #[test]
