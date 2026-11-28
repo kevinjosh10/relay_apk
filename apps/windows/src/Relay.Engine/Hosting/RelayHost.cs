@@ -1,0 +1,277 @@
+using Relay.Engine.Core;
+using Relay.Engine.Data;
+using Relay.Engine.Execution;
+using Relay.Engine.Platform;
+using Relay.Engine.Providers;
+using Relay.Engine.Speech;
+
+namespace Relay.Engine.Hosting;
+
+/// <summary>
+/// The whole Windows engine behind one object, shared by the desktop app and the CLI:
+/// hotkey, always-on listening, the conversation loop, questions that can be answered by voice
+/// or by click, and events a UI can render. All events may fire on background threads.
+/// </summary>
+public sealed class RelayHost : IDisposable
+{
+    private readonly SpeechOutput _voice = new();
+    private readonly Earcons _earcons = new();
+    private readonly object _gate = new();
+    private SpeechInput? _input;
+    private GlobalHotkey? _hotkey;
+    private CancellationTokenSource? _current;
+    private TaskCompletionSource<string?>? _pendingAnswer;
+    private CancellationTokenSource? _loopStop;
+    private bool _listening;
+
+    public RelayCore Core { get; }
+    public AppCatalog Apps { get; } = new();
+    public HistoryStore History { get; }
+    public ReasoningService Reasoning { get; }
+    public Assistant Assistant { get; }
+
+    /// <summary>False when another app already owns Ctrl+Alt+Space.</summary>
+    public bool HotkeyAvailable { get; private set; }
+    public bool IsListening => _listening;
+    public bool IsBusy => _current is not null;
+    public string? PendingQuestion { get; private set; }
+
+    public event Action<bool>? ListeningChanged;
+    public event Action<VoiceSession>? StateChanged;
+    /// <summary>Text the user said or typed.</summary>
+    public event Action<string>? Heard;
+    /// <summary>Text Relay said.</summary>
+    public event Action<string>? Said;
+    /// <summary>A yes/no question is waiting (text) or was resolved (null).</summary>
+    public event Action<string?>? Asking;
+    public event Action<StepReport>? StepRecorded;
+    /// <summary>Short status lines for logs.</summary>
+    public event Action<string>? Log;
+
+    private RelayHost(string historyPath, string reasoningPath)
+    {
+        Core = new RelayCore();
+        History = new HistoryStore(historyPath);
+        Reasoning = new ReasoningService(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, reasoningPath);
+        var executor = new ActionExecutor(Core, Apps, Reasoning);
+        Assistant = new Assistant(Core, executor, History, SpeakAsync, _earcons, line => Log?.Invoke(line));
+        Assistant.StateChanged += s => StateChanged?.Invoke(s);
+        Assistant.StepRecorded += r => StepRecorded?.Invoke(r);
+        Assistant.StopListeningRequested += () => StopListening("voice command");
+    }
+
+    /// <summary>Load installed apps, start speech, and (optionally) register the global hotkey.</summary>
+    public static async Task<RelayHost> StartAsync(bool registerHotkey = true, string? historyPath = null, string? reasoningPath = null)
+    {
+        var host = new RelayHost(historyPath ?? HistoryStore.DefaultPath, reasoningPath ?? ReasoningService.DefaultSettingsPath);
+        await Task.Run(host.Apps.Refresh);
+        host._input = new SpeechInput(host.Apps.Apps.Select(a => a.Name));
+        if (registerHotkey)
+        {
+            host._hotkey = new GlobalHotkey();
+            host.HotkeyAvailable = await host._hotkey.Registered;
+            host._hotkey.Pressed += host.ToggleListening;
+        }
+        host._loopStop = new CancellationTokenSource();
+        _ = Task.Run(() => host.VoiceLoopAsync(host._loopStop.Token));
+        return host;
+    }
+
+    public void ToggleListening()
+    {
+        if (_listening)
+        {
+            StopListening("hotkey");
+        }
+        else
+        {
+            StartListening();
+        }
+    }
+
+    public void StartListening()
+    {
+        lock (_gate)
+        {
+            if (_listening || _input is null)
+            {
+                return;
+            }
+            _listening = true;
+            _earcons.Listening(); // first, so the acknowledgment is immediate
+            _input.Start();
+            Assistant.Transition("activate", alwaysOn: true);
+        }
+        ListeningChanged?.Invoke(true);
+    }
+
+    public void StopListening(string reason)
+    {
+        lock (_gate)
+        {
+            if (!_listening)
+            {
+                return;
+            }
+            _listening = false;
+            _earcons.Stopped();
+            _input?.Stop();
+            CancelCurrent();
+            Assistant.Transition("deactivate");
+        }
+        Log?.Invoke($"listening off ({reason})");
+        ListeningChanged?.Invoke(false);
+    }
+
+    /// <summary>Stop talking and cancel what is in progress (Esc, "stop", the stop button).</summary>
+    public void Interrupt()
+    {
+        lock (_gate)
+        {
+            CancelCurrent();
+            Assistant.Transition("interrupt");
+            Assistant.Transition("settle");
+        }
+    }
+
+    /// <summary>A command typed or spoken. While a question is pending, this is its answer.</summary>
+    public void Submit(string text, float confidence = 1f)
+    {
+        text = text.Trim();
+        if (text.Length == 0)
+        {
+            return;
+        }
+        Heard?.Invoke(text);
+        CancellationTokenSource started;
+        lock (_gate)
+        {
+            if (_pendingAnswer is not null)
+            {
+                _pendingAnswer.TrySetResult(text);
+                return;
+            }
+            if (_current is not null)
+            {
+                if (Assistant.ParseYesNo(text) == false || text.Equals("stop", StringComparison.OrdinalIgnoreCase))
+                {
+                    CancelCurrent();
+                }
+                else
+                {
+                    Log?.Invoke("busy: say “stop” to cancel the current request");
+                }
+                return;
+            }
+            started = _current = new CancellationTokenSource();
+        }
+        _ = RunAsync(text, confidence, started);
+    }
+
+    /// <summary>Answer the pending yes/no question from a button.</summary>
+    public void Answer(bool yes) => _pendingAnswer?.TrySetResult(yes ? "yes" : "no");
+
+    private async Task RunAsync(string text, float confidence, CancellationTokenSource cts)
+    {
+        try
+        {
+            await Assistant.HandleAsync(text, confidence, AskAsync, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            Log?.Invoke("interrupted");
+        }
+        catch (Exception e) when (e is RelayCoreException or InvalidOperationException or HttpRequestException)
+        {
+            Log?.Invoke($"error: {e.Message}");
+            _earcons.Error();
+            await SpeakAsync("Something went wrong, so I stopped.", CancellationToken.None);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_current == cts)
+                {
+                    _current = null;
+                }
+            }
+            cts.Dispose();
+        }
+    }
+
+    private async Task<string?> AskAsync(string question, CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            _pendingAnswer = tcs;
+            PendingQuestion = question;
+        }
+        Asking?.Invoke(question);
+        try
+        {
+            await SpeakAsync(question, ct);
+            return await tcs.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _pendingAnswer = null;
+                PendingQuestion = null;
+            }
+            Asking?.Invoke(null);
+        }
+    }
+
+    private async Task SpeakAsync(string text, CancellationToken ct)
+    {
+        Said?.Invoke(text);
+        Task<bool> speaking = _voice.SpeakAsync(text);
+        _input?.SuppressWhile(speaking);
+        using CancellationTokenRegistration _ = ct.Register(_voice.StopAll);
+        await speaking;
+    }
+
+    private async Task VoiceLoopAsync(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested && _input is not null)
+        {
+            HeardUtterance heard;
+            try
+            {
+                heard = await _input.Heard.ReadAsync(stop);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (_listening)
+            {
+                Submit(heard.Text, heard.Confidence);
+            }
+        }
+    }
+
+    private void CancelCurrent()
+    {
+        _voice.StopAll();
+        _pendingAnswer?.TrySetResult(null);
+        _current?.Cancel();
+    }
+
+    public void Dispose()
+    {
+        _loopStop?.Cancel();
+        CancelCurrent();
+        _hotkey?.Dispose();
+        _input?.Dispose();
+        _voice.Dispose();
+        _earcons.Dispose();
+    }
+}

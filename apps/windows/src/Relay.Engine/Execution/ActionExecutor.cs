@@ -18,7 +18,7 @@ public sealed record ActionResult(Outcome Outcome, string Spoken, string Detail,
 /// Runs policy-approved actions on Windows and verifies them. A dispatched command is never
 /// reported as done: each action either observes its result or says it could not.
 /// </summary>
-public sealed class ActionExecutor(RelayCore core, AppCatalog catalog)
+public sealed class ActionExecutor(RelayCore core, AppCatalog catalog, Providers.ReasoningService? reasoning = null)
 {
     private const float SureMatch = 0.80f;
     private const float PossibleMatch = 0.60f;
@@ -39,12 +39,23 @@ public sealed class ActionExecutor(RelayCore core, AppCatalog catalog)
             Media m => PressMedia(m.Command),
             TellTime => new ActionResult(Outcome.Completed, $"It's {DateTime.Now.ToString("h:mm tt", CultureInfo.InvariantCulture)}.", "local clock"),
             TellDate => new ActionResult(Outcome.Completed, $"It's {DateTime.Now.ToString("dddd, d MMMM", CultureInfo.InvariantCulture)}.", "local clock"),
-            Ask => new ActionResult(Outcome.Failed,
-                "I can't answer questions yet. Add a reasoning provider in API setup, or install an offline model.",
-                "no reasoning provider configured"),
+            Ask q => await AnswerAsync(q.Question, ct),
             Stop or StopListening => new ActionResult(Outcome.Completed, string.Empty, "handled by the assistant"),
             _ => new ActionResult(Outcome.Failed, "I don't know how to do that on Windows yet.", $"unsupported action {action.GetType().Name}"),
         };
+    }
+
+    private async Task<ActionResult> AnswerAsync(string question, CancellationToken ct)
+    {
+        if (reasoning is null)
+        {
+            return new ActionResult(Outcome.Failed, "I can't answer questions yet. Add a reasoning provider in API setup.", "no reasoning service");
+        }
+        Providers.ProviderResult r = await reasoning.AskAsync(question, ct);
+        string provider = Providers.ReasoningService.Find(reasoning.Settings.ProviderId)?.Name ?? "provider";
+        return r.Ok
+            ? new ActionResult(Outcome.Completed, r.Message, $"answered by {provider} ({reasoning.Settings.Model})")
+            : new ActionResult(Outcome.Failed, r.Message, $"{provider}: {r.Message}");
     }
 
     /// <summary>Launch a catalog entry the user agreed to (after a "did you mean" question).</summary>

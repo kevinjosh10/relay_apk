@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -6,11 +5,12 @@ using Relay.Engine;
 using Relay.Engine.Core;
 using Relay.Engine.Data;
 using Relay.Engine.Execution;
+using Relay.Engine.Hosting;
 using Relay.Engine.Platform;
+using Relay.Engine.Providers;
 using Relay.Engine.Speech;
 
-// relay — headless Windows engine host. The desktop UI (palette, History, API setup) comes later
-// and will drive the same engine.
+// relay — command-line host for the Windows engine (same engine as the desktop app).
 Console.OutputEncoding = Encoding.UTF8;
 string command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
 string rest = string.Join(' ', args.Skip(1).Where(a => !a.StartsWith("--", StringComparison.Ordinal)));
@@ -25,6 +25,7 @@ try
         "history" => History(int.TryParse(rest, out int n) ? n : 20),
         "apps" => Apps(rest),
         "key" => Key(args.Skip(1).ToArray()),
+        "ai" => await Ai(args.Skip(1).ToArray()),
         "doctor" => await Doctor(),
         _ => Help(),
     };
@@ -38,24 +39,18 @@ catch (DllNotFoundException e)
 static int Help()
 {
     Console.WriteLine("""
-        relay — voice control for Windows (engine preview)
+        relay — voice control for Windows
 
           relay listen            Ctrl+Alt+Space turns always-on listening on; press again to turn it off
           relay say "<words>"     run a command from text (add --quiet to skip speech)
           relay plan "<words>"    show how Relay understands a command, without running it
           relay history [n]       what Relay has done, newest first
           relay apps [filter]     installed apps Relay can open
-          relay key set|status|remove <provider>   API keys in Windows Credential Manager
+          relay key set|status|remove <provider>        API keys in Windows Credential Manager
+          relay ai status | test <provider> | use <provider> <model> [--cloud] [--url <base>]
           relay doctor            check speech, microphone, hotkey and storage
         """);
     return 0;
-}
-
-static (RelayCore Core, AppCatalog Apps, HistoryStore History, ActionExecutor Executor) Engine()
-{
-    var core = new RelayCore();
-    var apps = new AppCatalog();
-    return (core, apps, new HistoryStore(HistoryStore.DefaultPath), new ActionExecutor(core, apps));
 }
 
 static async Task<int> Say(string utterance, bool speakAloud)
@@ -65,21 +60,21 @@ static async Task<int> Say(string utterance, bool speakAloud)
         Console.Error.WriteLine("Usage: relay say \"open notepad and type hello\"");
         return 2;
     }
-    var (core, apps, history, executor) = Engine();
+    var core = new RelayCore();
+    var apps = new AppCatalog();
+    var reasoning = new ReasoningService(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, ReasoningService.DefaultSettingsPath);
+    var executor = new ActionExecutor(core, apps, reasoning);
     using var voice = new SpeechOutput();
     using var earcons = new Earcons { Enabled = speakAloud };
     Func<string, CancellationToken, Task> speak = speakAloud
         ? async (text, ct) => { using CancellationTokenRegistration _ = ct.Register(voice.StopAll); await voice.SpeakAsync(text); }
         : (_, _) => Task.CompletedTask;
-    var assistant = new Assistant(core, executor, history, speak, earcons, Console.WriteLine);
+    var assistant = new Assistant(core, executor, new HistoryStore(HistoryStore.DefaultPath), speak, earcons, Console.WriteLine);
     Console.WriteLine($"you: {utterance}");
     await assistant.HandleAsync(utterance, confidence: 1f, async (question, ct) =>
     {
         Console.WriteLine($"relay: {question}");
-        if (speakAloud)
-        {
-            await speak(question, ct);
-        }
+        await speak(question, ct);
         Console.Write("you (yes/no): ");
         return await Task.Run(Console.ReadLine, ct);
     }, CancellationToken.None);
@@ -88,127 +83,28 @@ static async Task<int> Say(string utterance, bool speakAloud)
 
 static async Task<int> Listen()
 {
-    var (core, apps, history, executor) = Engine();
     Console.WriteLine("Loading installed apps…");
-    apps.Refresh();
-
-    using var hotkey = new GlobalHotkey();
-    if (!await hotkey.Registered)
+    using RelayHost host = await RelayHost.StartAsync();
+    if (!host.HotkeyAvailable)
     {
         Console.Error.WriteLine("Ctrl+Alt+Space is already used by another app, so Relay can't use it. Close that app or pick another shortcut.");
         return 2;
     }
+    host.Log += Console.WriteLine;
+    host.Heard += t => Console.WriteLine($"you: {t}");
+    host.Said += t => Console.WriteLine($"relay: {t}");
+    host.ListeningChanged += on => Console.WriteLine(on ? "— listening on. Speak a command; Ctrl+Alt+Space again to stop." : "— listening off");
+    host.StateChanged += s => Console.Title = $"relay — {s.State.Replace('_', ' ')}{(s.AlwaysOn ? " (always on)" : "")}";
 
-    using var voice = new SpeechOutput();
-    using var earcons = new Earcons();
-    using var input = new SpeechInput(apps.Apps.Select(a => a.Name));
     using var quit = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; quit.Cancel(); };
-
-    async Task Speak(string text, CancellationToken ct)
-    {
-        Task<bool> speaking = voice.SpeakAsync(text);
-        input.SuppressWhile(speaking);
-        using CancellationTokenRegistration _ = ct.Register(voice.StopAll);
-        await speaking;
-    }
-
-    var assistant = new Assistant(core, executor, history, Speak, earcons, Console.WriteLine);
-    assistant.StateChanged += s => Console.Title = $"relay — {s.State.Replace('_', ' ')}{(s.AlwaysOn ? " (always on)" : "")}";
-
-    bool alwaysOn = false;
-    CancellationTokenSource? current = null;
-    object gate = new();
-
-    void TurnOff(string reason)
-    {
-        lock (gate)
-        {
-            if (!alwaysOn)
-            {
-                return;
-            }
-            alwaysOn = false;
-            earcons.Stopped();
-            input.Stop();
-            voice.StopAll();
-            current?.Cancel();
-            assistant.Transition("deactivate");
-            Console.WriteLine($"— listening off ({reason})");
-        }
-    }
-
-    hotkey.Pressed += () =>
-    {
-        var sw = Stopwatch.StartNew();
-        lock (gate)
-        {
-            if (alwaysOn)
-            {
-                TurnOff("hotkey");
-                return;
-            }
-            alwaysOn = true;
-            earcons.Listening();
-            long ackMs = sw.ElapsedMilliseconds;
-            input.Start();
-            assistant.Transition("activate", alwaysOn: true);
-            Console.WriteLine($"— listening on (earcon after {ackMs} ms). Speak a command; Ctrl+Alt+Space again to stop.");
-        }
-    };
-    assistant.StopListeningRequested += () => TurnOff("voice command");
-
-    async Task<string?> AskByVoice(string question, CancellationToken ct)
-    {
-        Console.WriteLine($"relay: {question}");
-        await Speak(question, ct);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        try
-        {
-            HeardUtterance reply = await input.Heard.ReadAsync(timeout.Token);
-            Console.WriteLine($"you: {reply.Text}");
-            return reply.Text;
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-    }
-
-    Console.WriteLine($"Relay is ready. {apps.Apps.Count} apps found. Press Ctrl+Alt+Space to start listening, Ctrl+C to quit.");
+    Console.WriteLine($"Relay is ready. {host.Apps.Apps.Count} apps found. Press Ctrl+Alt+Space to start listening, Ctrl+C to quit.");
     try
     {
-        while (!quit.IsCancellationRequested)
-        {
-            HeardUtterance heard = await input.Heard.ReadAsync(quit.Token);
-            if (!alwaysOn)
-            {
-                continue;
-            }
-            Console.WriteLine($"you: {heard.Text}  (confidence {heard.Confidence:0.00})");
-            CancellationTokenSource cts;
-            lock (gate)
-            {
-                cts = current = CancellationTokenSource.CreateLinkedTokenSource(quit.Token);
-            }
-            try
-            {
-                await assistant.HandleAsync(heard.Text, heard.Confidence, AskByVoice, cts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                Console.WriteLine("— interrupted");
-            }
-            finally
-            {
-                cts.Dispose();
-            }
-        }
+        await Task.Delay(Timeout.Infinite, quit.Token);
     }
     catch (OperationCanceledException)
     {
-        // Ctrl+C
     }
     Console.WriteLine("Bye.");
     return 0;
@@ -289,6 +185,54 @@ static int Key(string[] a)
     }
 }
 
+static async Task<int> Ai(string[] a)
+{
+    var service = new ReasoningService(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, ReasoningService.DefaultSettingsPath);
+    string sub = a.Length > 0 ? a[0] : "status";
+    string? Flag(string name) => Array.IndexOf(a, name) is int i and >= 0 && i + 1 < a.Length ? a[i + 1] : null;
+    switch (sub)
+    {
+        case "status":
+            ReasoningSettings s = service.Settings;
+            Console.WriteLine($"provider: {ReasoningService.Find(s.ProviderId)?.Name ?? "none"}  model: {s.Model ?? "none"}  cloud allowed: {s.AllowCloud}");
+            Console.WriteLine(service.IsConfigured(out string why) ? "ready to answer questions" : why);
+            Console.WriteLine("providers: " + string.Join(", ", ReasoningService.Catalog.Select(p => p.Id)));
+            return 0;
+        case "test" when a.Length > 1:
+        {
+            if (a.Contains("--cloud"))
+            {
+                service.Save(service.Settings with { AllowCloud = true });
+            }
+            ProviderResult r = await service.TestAsync(a[1], Flag("--url"), CancellationToken.None);
+            Console.WriteLine(r.Message);
+            foreach (string m in r.Models.Take(40))
+            {
+                Console.WriteLine($"  {m}");
+            }
+            return r.Ok ? 0 : 1;
+        }
+        case "use" when a.Length > 2:
+            if (ReasoningService.Find(a[1]) is null)
+            {
+                Console.Error.WriteLine($"Unknown provider {a[1]}.");
+                return 2;
+            }
+            service.Save(new ReasoningSettings
+            {
+                ProviderId = a[1],
+                Model = a[2],
+                CustomBaseUrl = Flag("--url"),
+                AllowCloud = a.Contains("--cloud") || service.Settings.AllowCloud,
+            });
+            Console.WriteLine(service.IsConfigured(out string reason) ? $"Questions will be answered by {a[1]} ({a[2]})." : reason);
+            return 0;
+        default:
+            Console.Error.WriteLine("Usage: relay ai status | test <provider> [--cloud] [--url <base>] | use <provider> <model> [--cloud] [--url <base>]");
+            return 2;
+    }
+}
+
 static string ReadHidden()
 {
     var sb = new StringBuilder();
@@ -356,7 +300,7 @@ static async Task<int> Doctor()
     using (var hotkey = new GlobalHotkey())
     {
         bool ok = await hotkey.Registered;
-        Line(ok, "hotkey", ok ? "Ctrl+Alt+Space available" : "Ctrl+Alt+Space is taken by another app");
+        Line(ok, "hotkey", ok ? "Ctrl+Alt+Space available" : "Ctrl+Alt+Space is taken by another app (is Relay already running?)");
     }
 
     try
@@ -371,6 +315,9 @@ static async Task<int> Doctor()
 
     var store = new HistoryStore(HistoryStore.DefaultPath);
     Line(true, "history", $"{HistoryStore.DefaultPath} ({store.CompletedCount()} verified actions)");
+
+    var reasoning = new ReasoningService(new HttpClient(), ReasoningService.DefaultSettingsPath);
+    Console.WriteLine($"info  {"questions",-22} {(reasoning.IsConfigured(out string why) ? "provider ready" : why)}");
 
     Console.WriteLine(problems == 0 ? "All checks passed." : $"{problems} problem(s) found.");
     return problems == 0 ? 0 : 1;

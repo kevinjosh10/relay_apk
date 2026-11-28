@@ -36,6 +36,9 @@ public sealed class Assistant(
     /// <summary>Raised on every state change (for the palette / edge light / logs).</summary>
     public event Action<VoiceSession>? StateChanged;
 
+    /// <summary>Raised after each step is written to History.</summary>
+    public event Action<StepReport>? StepRecorded;
+
     /// <summary>Handle one finalized utterance. <paramref name="ask"/> speaks a question and returns the user's reply (null on timeout).</summary>
     public async Task<IReadOnlyList<StepReport>> HandleAsync(
         string utterance,
@@ -226,7 +229,9 @@ public sealed class Assistant(
     private void Record(string utterance, string description, Outcome outcome, string spoken, string detail, int ms, List<StepReport> reports)
     {
         history.Add(utterance, description, outcome, detail, ms);
-        reports.Add(new StepReport(description, outcome, spoken, detail));
+        var report = new StepReport(description, outcome, spoken, detail);
+        reports.Add(report);
+        StepRecorded?.Invoke(report);
         log($"  [{outcome.ToString().ToLowerInvariant(),-10}] {description} — {detail} ({ms} ms)");
     }
 
