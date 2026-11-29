@@ -136,6 +136,7 @@ public sealed class AgentPlanner(ReasoningService reasoning, Func<IEnumerable<st
         - Only use element numbers that are on the CURRENT screen. Numbers change every turn.
         - To write in a field: set_text on it (or tap it, then type_text). Keep the user's words exactly.
         - In Windows Settings, use its search box to find a setting quickly. Dismiss first-run and sign-in prompts with the option that skips them.
+        - A switch or checkbox changes as soon as it is pressed. Press it once, then look at the next screen before pressing it again.
         - If what you need isn't visible, scroll or go back; don't guess. Never repeat the same failing step more than twice.
         - Never type passwords, PINs or OTPs and never complete payments: answer "unsupported" and say the user must do that part.
         - Pressing Send, Pay, Delete, Buy and similar is allowed: Relay asks the user to confirm before it happens.

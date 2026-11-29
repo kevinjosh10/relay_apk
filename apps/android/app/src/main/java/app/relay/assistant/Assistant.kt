@@ -15,6 +15,7 @@ import app.relay.exec.ActionResult
 import app.relay.exec.Executor
 import app.relay.exec.Screen
 import app.relay.exec.ScreenAccess
+import app.relay.exec.UiElement
 import app.relay.providers.AgentPlanner
 import app.relay.providers.ReasoningService
 import kotlinx.coroutines.Dispatchers
@@ -270,6 +271,9 @@ class Assistant(
                 if (action is RelayAction.Tap && result.outcome == Outcome.Completed && SEND_WORDS.any { action.label.contains(it, ignoreCase = true) }) draftUnsent = false
                 if (result.outcome == Outcome.Completed) progressed = true
                 if (result.outcome == Outcome.Failed) break // look again before the next step
+                // A toggle changed state: later steps were planned against the old screen (and pressing
+                // the same row again would undo it), so look again first.
+                if (action is RelayAction.Tap && result.outcome != Outcome.Failed && isToggle(snap?.element(action.target))) break
             }
             delay(SETTLE_MILLIS)
             val sig = if (shareScreen) screen()?.snapshot()?.signature else null
@@ -295,6 +299,9 @@ class Assistant(
      * Deterministic check for on/off requests: if the user asked to turn X on (or off) and X's switch
      * on screen still shows the opposite, the goal isn't done, whatever the model says.
      */
+    private fun isToggle(el: UiElement?): Boolean =
+        el != null && (el.role == "switch" || el.role == "checkbox" || "on" in el.states || "off" in el.states || "checked" in el.states || "not checked" in el.states)
+
     private fun toggleNotDone(goal: String, snap: Screen?): String? {
         snap ?: return null
         val g = goal.lowercase()

@@ -107,6 +107,8 @@ How to work:
 - Only use element numbers that are on the CURRENT screen. Numbers change every turn.
 - To write something: tap the text field (or use set_text on it directly), then use the app's Send/Done button. Keep the user's words exactly.
 - In a conversation where no text box is listed (some apps hide it until it's focused), use compose_message with that conversation's number.
+- Sending to "the first/2nd/3rd conversation" or a named chat: open that conversation first, then type and Send. Never answer "unsupported" for messaging while a messaging app is open; there is always a way (the message box, or compose_message).
+- A switch changes as soon as it is pressed. Press it once, then look at the next screen before pressing it again.
 - To text or email someone, the most reliable way is compose_message with their number/address (read it from the screen, e.g. a conversation shows "555-1002"), then tap Send on the next screen.
 - "the 3rd conversation/item" means the 3rd matching item from the top of the list on screen.
 - In Settings, use its search box to find a setting quickly instead of guessing which page it's on.

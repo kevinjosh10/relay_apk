@@ -284,6 +284,12 @@ public sealed partial class Assistant(
                 {
                     break;
                 }
+                // A toggle changed state: later steps were planned against the old screen (and pressing
+                // the same item again would undo it), so look again first.
+                if (step.Action is Tap t && IsToggle(snap?.Element(t.Target)))
+                {
+                    break;
+                }
             }
             await Task.Delay(500, ct);
             int? sig = share ? executor.Screen?.Snapshot()?.Signature : null;
@@ -345,6 +351,9 @@ public sealed partial class Assistant(
         new() { ["kind"] = "tap", ["target"] = el.Id, ["label"] = el.Label.Length > 0 ? el.Label : el.Role, ["role"] = el.Role };
 
     /// <summary>Deterministic check for on/off requests: the switch on screen must show the requested state.</summary>
+    private static bool IsToggle(UiElement? el) =>
+        el is not null && (el.Role is "switch" or "checkbox" || el.States.Any(s => s is "on" or "off" or "checked" or "not checked"));
+
     internal static string? ToggleNotDone(string goal, ScreenSnapshot? snap)
     {
         if (snap is null)

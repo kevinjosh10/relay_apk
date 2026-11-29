@@ -33,7 +33,10 @@ object UrlConnectionTransport : HttpTransport {
         try {
             conn.requestMethod = request.method
             conn.connectTimeout = 15_000
-            conn.readTimeout = 60_000 // free models behind routers can be slow
+            // A router on this phone or the user's own network (FreeLLMAPI) waits on free upstream models
+            // that can take over a minute; anything on the internet keeps the shorter limit.
+            val host = runCatching { URI(request.url).host }.getOrNull().orEmpty()
+            conn.readTimeout = if (EndpointPolicy.isLoopback(host) || EndpointPolicy.isPrivateLan(host)) 150_000 else 60_000
             conn.instanceFollowRedirects = false // a provider must not bounce a key to another host
             request.headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
             request.contentType?.let { conn.setRequestProperty("Content-Type", it) }

@@ -71,7 +71,8 @@ public sealed class RelayHost : IDisposable
     {
         Core = new RelayCore();
         History = new HistoryStore(historyPath);
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        // A FreeLLMAPI router waits on free upstream models that can take over a minute.
+        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(150) };
         Reasoning = new ReasoningService(http, reasoningPath);
         Speech = new SpeechService(http, speechPath, () => Reasoning.Settings.AllowCloud, freeUrl: () => Reasoning.Settings.FreeUrl);
         var executor = new ActionExecutor(Core, Apps, Reasoning, Screen);
