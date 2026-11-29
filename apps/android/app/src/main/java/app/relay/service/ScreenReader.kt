@@ -147,7 +147,11 @@ class ScreenReader(private val service: AccessibilityService, private val appLab
         // Never press something other than what policy approved.
         val approved = lastScreen?.element(id)
         val nowLabel = ownLabel(node).ifBlank { if (node.isClickable && !node.isScrollable) childText(node, 3) else "" }.take(120)
-        if (approved == null || (nowLabel != approved.label && !(nowLabel.isBlank() && expectedLabel == approved.role))) {
+        // The live element AND the numbered snapshot must both still be exactly what policy approved
+        // (expectedLabel; an unlabelled element was approved by its role).
+        val labelled = nowLabel == expectedLabel && approved?.label == expectedLabel
+        val unlabelled = nowLabel.isBlank() && approved != null && approved.label.isBlank() && approved.role == expectedLabel
+        if (!labelled && !unlabelled) {
             return Outcome.Refused("The screen changed before I could press that, so I didn't.")
         }
         if (!node.isEnabled) return Outcome.Refused("That item is turned off (disabled) right now.")

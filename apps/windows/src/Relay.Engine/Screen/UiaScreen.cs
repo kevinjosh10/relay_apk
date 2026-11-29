@@ -233,8 +233,13 @@ public sealed class UiaScreen : IScreenAccess
         {
             // Never press something other than what policy approved.
             string now = el.Current.IsPassword ? "Password" : el.Current.Name.Trim();
-            string want = _last?.Element(id)?.Label ?? expectedLabel;
-            if (!string.Equals(now.Length > 120 ? now[..120] : now, want, StringComparison.Ordinal) && !(now.Length == 0 && want == _last?.Element(id)?.Role))
+            // The live element AND the numbered snapshot must both still be exactly what policy approved
+            // (expectedLabel; an unlabelled element was approved by its role).
+            string live = now.Length > 120 ? now[..120] : now;
+            UiElement? approved = _last?.Element(id);
+            bool labelled = live == expectedLabel && approved?.Label == expectedLabel;
+            bool unlabelled = live.Length == 0 && approved is { Label.Length: 0 } && approved.Role == expectedLabel;
+            if (!labelled && !unlabelled)
             {
                 return "The screen changed before I could press that, so I didn't.";
             }
