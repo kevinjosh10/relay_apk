@@ -52,7 +52,7 @@ public sealed record SpeechResult(bool Ok, string Message, string? Text = null, 
 /// <item>Sarvam: POST /speech-to-text (multipart, api-subscription-key) and POST /text-to-speech (JSON, base64 WAV in audios[]).</item>
 /// </list>
 /// </summary>
-public sealed class SpeechService(HttpClient http, string settingsPath, Func<bool> allowCloud, Func<string, string?>? readKey = null)
+public sealed class SpeechService(HttpClient http, string settingsPath, Func<bool> allowCloud, Func<string, string?>? readKey = null, Func<string?>? freeUrl = null)
 {
     public static IReadOnlyList<SpeechProviderInfo> Catalog { get; } =
     [
@@ -63,6 +63,8 @@ public sealed class SpeechService(HttpClient http, string settingsPath, Func<boo
             "gpt-transcribe", "gpt-4o-mini-tts", "alloy", 4096),
         new("sarvam", "Sarvam AI", SpeechProtocol.Sarvam, "https://api.sarvam.ai", "sarvam",
             "saaras:v4", "bulbul:v3", "shubh", 2500),
+        // FreeLLMAPI: same address and key as its reasoning slot (the key is bound to that one address).
+        new("freellmapi", "FreeLLMAPI", SpeechProtocol.OpenAi, "http://127.0.0.1:31415/v1", "freellmapi", "auto", "auto", "alloy", 4096),
         // Its own key, never the custom reasoning key: the speech address is typed separately, so
         // sharing a key would let it be sent to a server it wasn't saved for.
         new("custom", "Custom OpenAI-compatible", SpeechProtocol.OpenAi, "", "custom-speech",
@@ -331,7 +333,12 @@ public sealed class SpeechService(HttpClient http, string settingsPath, Func<boo
     private SpeechProviderInfo? Provider(SpeechKind kind) => Find(kind == SpeechKind.Stt ? Settings.SttProvider : Settings.TtsProvider);
 
     private bool TryEndpoint(SpeechProviderInfo p, out Uri? baseUri, out string reason) =>
-        EndpointPolicy.TryResolve(p.Id == "custom" ? Settings.CustomBaseUrl : p.BaseUrl, allowCloud(), out baseUri, out reason);
+        EndpointPolicy.TryResolve(p.Id switch
+        {
+            "custom" => Settings.CustomBaseUrl,
+            "freellmapi" => freeUrl?.Invoke() is { Length: > 0 } u ? u : p.BaseUrl,
+            _ => p.BaseUrl,
+        }, allowCloud(), out baseUri, out reason);
 
     private static string Pick(string? chosen, string fallback) => string.IsNullOrWhiteSpace(chosen) ? fallback : chosen.Trim();
 

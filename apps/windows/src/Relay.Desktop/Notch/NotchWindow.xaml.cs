@@ -86,6 +86,14 @@ public partial class NotchWindow : Window
     public void Bind(RelayHost host)
     {
         _host = host;
+        // NVDA / Narrator speak Relay's words when the user prefers (UIA notification from the island).
+        host.Announce += text => Dispatcher.BeginInvoke(() =>
+            System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(Pill)?.RaiseNotificationEvent(
+                System.Windows.Automation.AutomationNotificationKind.Other,
+                System.Windows.Automation.AutomationNotificationProcessing.ImportantMostRecent, text, "relay-speech"));
+        // Normal Mode: outline the element Relay is about to click.
+        var highlight = new HighlightWindow();
+        host.Highlight += r => Dispatcher.BeginInvoke(() => highlight.Flash(r));
         host.ListeningChanged += on => Ui(() => { _listening = on; Refresh(); });
         host.BusyChanged += busy => Ui(() => OnBusy(busy));
         host.Heard += text => Ui(() => _lastHeard = text);

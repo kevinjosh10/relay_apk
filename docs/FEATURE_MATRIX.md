@@ -9,10 +9,10 @@ Last updated: 2026-11-29 (Android app code complete but not yet run on a device:
 | # | Feature | Phase | Android | Windows | macOS | Notes |
 |---|---|---|---|---|---|---|
 | 1 | Intent Engine | 6 | impl | wip | — | local commands parsed offline in relay-core; no reasoning provider yet |
-| 2 | Universal App Control | 6 | impl | wip | — | open/switch/close/type via `relay` CLI on dev machine |
-| 3 | Smart Accessibility Mode | 4–6 | — | — | — | |
-| 4 | Live Screen Intelligence | 4 | — | — | — | |
-| 5 | Cross-App Orchestration | 6 | — | — | — | |
+| 2 | Universal App Control | 6 | emulator | impl | — | open/switch/close/type via `relay` CLI on dev machine |
+| 3 | Smart Accessibility Mode | 4–6 | impl | impl | — | Addendum E dual mode: narration levels, Delta announcements, voice exploration, screen-reader hand-off |
+| 4 | Live Screen Intelligence | 4 | emulator | impl | — | accessibility tree (Android) / UI Automation (Windows); no pixels (ADR-0010) |
+| 5 | Cross-App Orchestration | 6 | emulator | impl | — | screen agent: look, act, look again; 100-scenario Android suite |
 | 6 | Teach Once, Remember Forever | 11 | — | — | — | |
 | 7 | Digital Memory | 9 | — | — | — | |
 | 8 | Notification Intelligence | 9 | — | — | — | macOS: no supported API to read other apps' notifications |
@@ -26,7 +26,7 @@ Last updated: 2026-11-29 (Android app code complete but not yet run on a device:
 | 16 | Offline Intelligence | 3, 8 | impl | wip | — | offline SAPI speech + local commands work with no key |
 | 17 | Natural Multilingual Voice | 3 | — | — | — | see LANGUAGE_MATRIX.md |
 | 18 | Human Handoff | 11 | — | — | — | |
-| 19 | Verified Execution | 6 | impl | wip | — | window/foreground/volume read back; typing and media unverified |
+| 19 | Verified Execution | 6 | emulator | impl | — | window/foreground/volume read back; typing and media unverified |
 | 20 | Personal Autonomy Levels | 6 | impl | wip | — | policy enforced in relay-core (Assist default); no UI to change it yet |
 | 21 | Delta Engine | 5 | — | — | — | shared core (Rust) |
 | 22 | Personal Digital Twin | 9 | — | — | — | |

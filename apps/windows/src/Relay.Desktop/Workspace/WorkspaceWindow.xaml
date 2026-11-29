@@ -156,8 +156,8 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition /></Grid.ColumnDefinitions>
               <TextBlock Style="{StaticResource Label}" Text="NO - 04" Margin="0,8,0,0" />
               <StackPanel Grid.Column="1">
-                <TextBlock Text="Vision" FontSize="26" />
-                <TextBlock Style="{StaticResource Label}" Margin="0,4,0,0" Text="NOT AVAILABLE YET · COMES WITH SCREEN UNDERSTANDING" />
+                <TextBlock Text="Mode and narration" FontSize="26" />
+                <StackPanel x:Name="ExperienceControls" Margin="0,4,0,0" />
               </StackPanel>
             </Grid>
             <Border Height="1" Background="{StaticResource Divider}" />

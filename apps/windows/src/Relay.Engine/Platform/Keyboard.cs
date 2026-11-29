@@ -24,6 +24,10 @@ public static class Keyboard
     public static bool Tap(ushort virtualKey) =>
         Send([Virtual(virtualKey, keyUp: false), Virtual(virtualKey, keyUp: true)]);
 
+    /// <summary>A modifier chord such as Alt+Left or Win+D (modifier down, key, both up).</summary>
+    public static bool Chord(ushort modifier, ushort key) =>
+        Send([Virtual(modifier, keyUp: false), Virtual(key, keyUp: false), Virtual(key, keyUp: true), Virtual(modifier, keyUp: true)]);
+
     private static bool Send(INPUT[] inputs)
     {
         if (inputs.Length == 0)

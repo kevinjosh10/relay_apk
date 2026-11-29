@@ -3,6 +3,7 @@ using Relay.Engine.Data;
 using Relay.Engine.Execution;
 using Relay.Engine.Platform;
 using Relay.Engine.Providers;
+using Relay.Engine.Screen;
 using Relay.Engine.Speech;
 
 namespace Relay.Engine.Hosting;
@@ -56,6 +57,15 @@ public sealed class RelayHost : IDisposable
     public event Action<int, int, string>? StepStarted;
     /// <summary>True when a request starts, false when it ends for any reason (done, stopped, failed).</summary>
     public event Action<bool>? BusyChanged;
+    /// <summary>Something for a running screen reader (NVDA, Narrator) to say instead of Relay's own voice.</summary>
+    public event Action<string>? Announce;
+    /// <summary>Screen rectangle of the element about to be pressed (Normal Mode highlight).</summary>
+    public event Action<(int Left, int Top, int Right, int Bottom)>? Highlight;
+
+    /// <summary>The window in front, through UI Automation.</summary>
+    public UiaScreen Screen { get; } = new();
+    /// <summary>Normal / Accessibility Mode on the same engine (PRODUCT_SPEC Addendum E).</summary>
+    public ExperienceController Experience { get; }
 
     private RelayHost(string historyPath, string reasoningPath, string speechPath)
     {
@@ -63,11 +73,15 @@ public sealed class RelayHost : IDisposable
         History = new HistoryStore(historyPath);
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         Reasoning = new ReasoningService(http, reasoningPath);
-        Speech = new SpeechService(http, speechPath, () => Reasoning.Settings.AllowCloud);
-        var executor = new ActionExecutor(Core, Apps, Reasoning);
-        var planner = new ModelPlanner(Reasoning, Core, Apps);
+        Speech = new SpeechService(http, speechPath, () => Reasoning.Settings.AllowCloud, freeUrl: () => Reasoning.Settings.FreeUrl);
+        var executor = new ActionExecutor(Core, Apps, Reasoning, Screen);
+        Experience = new ExperienceController(Hosting.Experience.DefaultPath, () => Screen, SpeakAsync, _voice.StopAll,
+            x => _voice.Configure(x.Rate, x.Voice), command => Submit(command));
+        _voice.Configure(Experience.Current.Rate, Experience.Current.Voice);
+        Screen.Highlight += r => { if (!Experience.Current.Accessibility) Highlight?.Invoke(r); };
+        var agent = new AgentPlanner(Reasoning, () => Apps.Apps.Select(a => a.Name));
         Assistant = new Assistant(Core, executor, History, SpeakAsync, _earcons, line => Log?.Invoke(line),
-            (utterance, ct) => planner.PlanAsync(utterance, Assistant!.Autonomy, ct));
+            agent, Reasoning, new Consent(this), (outcome, ct) => Experience.AfterStepAsync(outcome, ct));
         Assistant.StateChanged += s => StateChanged?.Invoke(s);
         Assistant.StepRecorded += r => StepRecorded?.Invoke(r);
         Assistant.StepStarted += (i, n, d) => StepStarted?.Invoke(i, n, d);
@@ -167,6 +181,12 @@ public sealed class RelayHost : IDisposable
                 _pendingAnswer.TrySetResult(text);
                 return;
             }
+            // Repeat, more/less detail, explore, pause, switch mode: instant and local, even mid-task.
+            if (Experience.LocalCommand(text) is { } local)
+            {
+                _ = Task.Run(() => local(CancellationToken.None));
+                return;
+            }
             if (_current is not null)
             {
                 if (Assistant.ParseYesNo(text) == false || text.Equals("stop", StringComparison.OrdinalIgnoreCase))
@@ -212,6 +232,7 @@ public sealed class RelayHost : IDisposable
     {
         try
         {
+            Experience.BeforeRequest();
             await Assistant.HandleAsync(text, confidence, AskAsync, cts.Token);
         }
         catch (OperationCanceledException)
@@ -289,10 +310,32 @@ public sealed class RelayHost : IDisposable
     private async Task SpeakAsync(string text, CancellationToken ct)
     {
         Said?.Invoke(text);
+        if (text.Length > 0)
+        {
+            Experience.LastSpoken = text;
+        }
+        // NVDA / Narrator running and the user prefers it: the screen reader speaks Relay's words
+        // (in its own voice, speed and braille), so the two never talk over each other.
+        if (Experience.Current.ScreenReaderSpeaks && NativeScreenReader.IsRunning())
+        {
+            Announce?.Invoke(text);
+            return;
+        }
         Task<bool> speaking = SpeakCoreAsync(text, ct);
         _input?.SuppressWhile(speaking); // Relay never hears itself, including while a cloud voice loads
         using CancellationTokenRegistration _ = ct.Register(_voice.StopAll);
         await speaking;
+    }
+
+    private sealed class Consent(RelayHost host) : IScreenConsent
+    {
+        public bool ShareScreen
+        {
+            get => host.Experience.Current.ShareScreen;
+            set => host.Experience.Update(host.Experience.Current with { ShareScreen = value });
+        }
+
+        public string ProviderName => ReasoningService.Find(host.Reasoning.Settings.ProviderId)?.Name ?? "your reasoning provider";
     }
 
     private Task<bool> SpeakCoreAsync(string text, CancellationToken ct) =>

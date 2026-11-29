@@ -3,6 +3,8 @@
   <PropertyGroup>
     <RootNamespace>Relay.Engine</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- UI Automation (System.Windows.Automation) for reading and operating other apps' windows. -->
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
@@ -10,7 +12,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <!-- GHSA-2m69-gcr7-jv3q: SQLitePCLRaw.lib.e_sqlite3 <= 2.1.11 bundles a vulnerable SQLite. Pin a patched build. -->
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
-    <PackageReference Include="System.Windows.Extensions" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>

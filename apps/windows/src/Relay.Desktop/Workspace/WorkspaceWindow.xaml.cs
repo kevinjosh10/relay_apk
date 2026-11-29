@@ -42,6 +42,10 @@ public partial class WorkspaceWindow : Window
         _sttSetup = new SpeechSetup(host, SpeechKind.Stt, SttControls, SttStatus, this);
         _ttsSetup = new SpeechSetup(host, SpeechKind.Tts, TtsControls, TtsStatus, this);
         _sttSetup.Changed += RefreshFacts;
+        _ = new ExperienceSetup(host, ExperienceControls, this);
+        // Text size in Relay's own window (Mode and narration setting).
+        ApplyScale(host.Experience.Current.TextScale);
+        host.Experience.Changed += x => Dispatcher.BeginInvoke(() => ApplyScale(x.TextScale));
         _ttsSetup.Changed += RefreshFacts;
         RefreshFacts();
         RefreshHistory();
@@ -154,6 +158,14 @@ public partial class WorkspaceWindow : Window
         };
         System.Windows.Automation.AutomationProperties.SetName(row, $"{e.Description}, {state}, at {e.At:HH:mm}. {e.Detail}");
         return row;
+    }
+
+    private void ApplyScale(double scale)
+    {
+        if (Content is FrameworkElement root)
+        {
+            root.LayoutTransform = Math.Abs(scale - 1) < 0.01 ? Transform.Identity : new ScaleTransform(scale, scale);
+        }
     }
 
     // ---------------------------------------------------------------- command box

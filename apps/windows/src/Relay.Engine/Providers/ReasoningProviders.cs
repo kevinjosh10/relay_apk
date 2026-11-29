@@ -26,6 +26,8 @@ public sealed record ReasoningSettings
     public string? Model { get; init; }
     /// <summary>Only for the "custom" provider.</summary>
     public string? CustomBaseUrl { get; init; }
+    /// <summary>FreeLLMAPI address (default: its desktop app on this computer). Used for its reasoning and speech.</summary>
+    public string? FreeUrl { get; init; }
     /// <summary>Off by default (ADR-0002): with it off, only providers on this computer may be used.</summary>
     public bool AllowCloud { get; init; }
 }
@@ -54,6 +56,9 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
         // model-list endpoint is documented, so the documented, generally available ids are used.
         new("sarvam", "Sarvam AI", ReasoningProtocol.OpenAiCompatible, "https://api.sarvam.ai/v2", true, false,
             ["sarvam-105b", "sarvam-105b-conversations", "glm5.3", "glm5.3-flash", "gemma4"]),
+        // FreeLLMAPI (github.com/tashfeenahmed/freellmapi): self-hosted router over many free model providers;
+        // OpenAI-compatible /v1 with one bearer key; model "auto" (or "auto:smart") lets it pick.
+        new("freellmapi", "FreeLLMAPI (free models)", ReasoningProtocol.OpenAiCompatible, "http://127.0.0.1:31415/v1", true, false),
         new("custom", "Custom OpenAI-compatible", ReasoningProtocol.OpenAiCompatible, "", true, false),
     ];
 
@@ -249,7 +254,12 @@ public sealed class ReasoningService(HttpClient http, string settingsPath)
     /// user allowed cloud; custom endpoints must use HTTPS unless they point at this computer.
     /// </summary>
     internal static bool TryGetEndpoint(ProviderInfo p, ReasoningSettings s, out Uri? baseUri, out string reason) =>
-        EndpointPolicy.TryResolve(p.Id == "custom" ? s.CustomBaseUrl : p.BaseUrl, s.AllowCloud, out baseUri, out reason);
+        EndpointPolicy.TryResolve(p.Id switch
+        {
+            "custom" => s.CustomBaseUrl,
+            "freellmapi" => string.IsNullOrWhiteSpace(s.FreeUrl) ? p.BaseUrl : s.FreeUrl,
+            _ => p.BaseUrl,
+        }, s.AllowCloud, out baseUri, out reason);
 
     private static Uri Combine(Uri baseUri, string path) => EndpointPolicy.Combine(baseUri, path);
 

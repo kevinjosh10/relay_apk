@@ -25,6 +25,16 @@ public sealed class SpeechOutput : IDisposable
 
     public bool IsSpeaking => _synth.State == SynthesizerState.Speaking;
 
+    /// <summary>Speed (0.5–2.0, mapped to the Windows voice rate) and which installed voice to use.</summary>
+    public void Configure(float rate, string? voice)
+    {
+        _synth.Rate = Math.Clamp((int)Math.Round((rate - 1f) * 10f), -10, 10);
+        if (voice is not null && _synth.GetInstalledVoices().Any(v => v.Enabled && v.VoiceInfo.Name == voice))
+        {
+            _synth.SelectVoice(voice);
+        }
+    }
+
     public IReadOnlyList<string> Voices =>
         _synth.GetInstalledVoices().Where(v => v.Enabled).Select(v => v.VoiceInfo.Name).ToList();
 

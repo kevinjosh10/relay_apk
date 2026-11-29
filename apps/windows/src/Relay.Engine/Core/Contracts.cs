@@ -22,6 +22,16 @@ public enum Autonomy { Guide, Assist, Delegate }
 [JsonDerivedType(typeof(Ask), "ask")]
 [JsonDerivedType(typeof(Stop), "stop")]
 [JsonDerivedType(typeof(StopListening), "stop_listening")]
+[JsonDerivedType(typeof(Tap), "tap")]
+[JsonDerivedType(typeof(LongPress), "long_press")]
+[JsonDerivedType(typeof(SetText), "set_text")]
+[JsonDerivedType(typeof(Scroll), "scroll")]
+[JsonDerivedType(typeof(TapLabel), "tap_label")]
+[JsonDerivedType(typeof(Back), "back")]
+[JsonDerivedType(typeof(Home), "home")]
+[JsonDerivedType(typeof(PressKey), "press_key")]
+[JsonDerivedType(typeof(DescribeScreen), "describe_screen")]
+[JsonDerivedType(typeof(ComposeMessage), "compose_message")]
 public abstract record RelayAction;
 
 public sealed record OpenApp(string App) : RelayAction;
@@ -38,6 +48,20 @@ public sealed record TellDate : RelayAction;
 public sealed record Ask(string Question) : RelayAction;
 public sealed record Stop : RelayAction;
 public sealed record StopListening : RelayAction;
+
+// Acting on what is on screen (the screen agent). Label and Role always come from the platform's
+// screen snapshot, never from a model, so policy judges the real element.
+public sealed record Tap(int Target, string Label, string Role) : RelayAction;
+public sealed record LongPress(int Target, string Label, string Role) : RelayAction;
+public sealed record SetText(int Target, string Label, string Role, string Text) : RelayAction;
+public sealed record Scroll(string Direction, int? Target) : RelayAction;
+public sealed record TapLabel(string Label) : RelayAction;
+public sealed record Back : RelayAction;
+public sealed record Home : RelayAction;
+public sealed record PressKey(string Key) : RelayAction;
+public sealed record DescribeScreen : RelayAction;
+/// <summary>Opens a draft (sms or email) with the text written; sending is a separate, confirmed press.</summary>
+public sealed record ComposeMessage(string Channel, string To, string Text) : RelayAction;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "decision")]
 [JsonDerivedType(typeof(Allow), "allow")]

@@ -45,6 +45,11 @@ public partial class App : Application
         }
 
         _notch.Bind(_host);
+        // First run: choose Accessibility or Normal Mode (keyboard and screen-reader operable).
+        if (_host.Experience.Current.Mode is null)
+        {
+            new ModeChoiceWindow(_host).ShowDialog();
+        }
         _workspace = new WorkspaceWindow(_host);
         _host.ListeningChanged += _ => Dispatcher.BeginInvoke(UpdateTrayMenu);
         CreateTray();

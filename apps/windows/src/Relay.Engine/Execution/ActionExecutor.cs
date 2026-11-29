@@ -18,8 +18,22 @@ public sealed record ActionResult(Outcome Outcome, string Spoken, string Detail,
 /// Runs policy-approved actions on Windows and verifies them. A dispatched command is never
 /// reported as done: each action either observes its result or says it could not.
 /// </summary>
-public sealed class ActionExecutor(RelayCore core, AppCatalog catalog, Providers.ReasoningService? reasoning = null)
+public sealed class ActionExecutor(RelayCore core, AppCatalog catalog, Providers.ReasoningService? reasoning = null, Screen.IScreenAccess? screen = null)
 {
+    /// <summary>The window in front as seen by UI Automation (null in tests / the CLI without a screen).</summary>
+    public Screen.IScreenAccess? Screen => screen;
+
+    /// <summary>True when <paramref name="name"/> matches an installed app closely enough to open it directly.</summary>
+    public bool KnowsApp(string name)
+    {
+        if (catalog.Apps.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+        NameMatch? best = core.ResolveName(name, catalog.Apps.Select(a => a.Name), 1).FirstOrDefault();
+        return best is not null && best.Score >= 0.85f;
+    }
+
     private const float SureMatch = 0.80f;
     private const float PossibleMatch = 0.60f;
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(200);
@@ -41,8 +55,76 @@ public sealed class ActionExecutor(RelayCore core, AppCatalog catalog, Providers
             TellDate => new ActionResult(Outcome.Completed, $"It's {DateTime.Now.ToString("dddd, d MMMM", CultureInfo.InvariantCulture)}.", "local clock"),
             Ask q => await AnswerAsync(q.Question, ct),
             Stop or StopListening => new ActionResult(Outcome.Completed, string.Empty, "handled by the assistant"),
+            Tap t => await OnScreenAsync($"press {t.Label}", s => s.TapAsync(t.Target, secondary: false), ct),
+            LongPress l => await OnScreenAsync($"right-click {l.Label}", s => s.TapAsync(l.Target, secondary: true), ct),
+            SetText f => Fill(f),
+            Scroll sc => await OnScreenAsync("scroll", s => Task.FromResult(s.Scroll(sc.Direction, sc.Target)), ct),
+            PressKey k => await OnScreenAsync($"press {k.Key}", s => Task.FromResult(s.PressKey(k.Key)), ct),
+            Back => await OnScreenAsync("go back", s => Task.FromResult(s.Back()), ct),
+            Home => await OnScreenAsync("show the desktop", s => Task.FromResult(s.Home()), ct),
+            ComposeMessage m => Compose(m),
+            TapLabel or DescribeScreen => new ActionResult(Outcome.Failed, "I couldn't find that on the screen.", "not resolved"),
             _ => new ActionResult(Outcome.Failed, "I don't know how to do that on Windows yet.", $"unsupported action {action.GetType().Name}"),
         };
+    }
+
+    /// <summary>Do something in the window in front and check the screen changed; unchanged is reported as not confirmed.</summary>
+    private async Task<ActionResult> OnScreenAsync(string what, Func<Screen.IScreenAccess, Task<string?>> act, CancellationToken ct)
+    {
+        if (screen is null)
+        {
+            return new ActionResult(Outcome.Failed, "I can't act on the screen from here.", "no screen access");
+        }
+        int? before = screen.Snapshot()?.Signature;
+        IntPtr fgBefore = WindowManager.Foreground()?.Handle ?? IntPtr.Zero;
+        if (await act(screen) is { } why)
+        {
+            return new ActionResult(Outcome.Failed, why, $"refused: {what}");
+        }
+        for (int waited = 0; waited < 1500; waited += 150)
+        {
+            await Task.Delay(150, ct);
+            if ((WindowManager.Foreground()?.Handle ?? IntPtr.Zero) != fgBefore || screen.Snapshot()?.Signature != before)
+            {
+                return new ActionResult(Outcome.Completed, string.Empty, $"screen changed after {what}");
+            }
+        }
+        return new ActionResult(Outcome.Pending, string.Empty, $"no visible change after {what}");
+    }
+
+    private ActionResult Fill(SetText f)
+    {
+        if (screen is null)
+        {
+            return new ActionResult(Outcome.Failed, "I can't act on the screen from here.", "no screen access");
+        }
+        (string? why, string? text) = screen.SetText(f.Target, f.Text);
+        if (why is not null)
+        {
+            return new ActionResult(Outcome.Failed, why, "not filled");
+        }
+        return text is null || text == f.Text
+            ? new ActionResult(Outcome.Completed, string.Empty, text is null ? "typed (no read-back available)" : "field text read back")
+            : new ActionResult(Outcome.Pending, "I filled it, but the field shows something different.", "read back did not match");
+    }
+
+    /// <summary>Opens the default mail app on a new email with the text written (not sent). Windows has no SMS.</summary>
+    private static ActionResult Compose(ComposeMessage m)
+    {
+        if (m.Channel != "email")
+        {
+            return new ActionResult(Outcome.Failed, "This computer can't send text messages. Ask me on your phone.", "sms not available on Windows");
+        }
+        string uri = $"mailto:{Uri.EscapeDataString(m.To.Trim())}?body={Uri.EscapeDataString(m.Text)}";
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            return new ActionResult(Outcome.Pending, string.Empty, "mail app asked to open a draft");
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return new ActionResult(Outcome.Failed, "There's no email app set up on this computer.", "no mailto handler");
+        }
     }
 
     private async Task<ActionResult> AnswerAsync(string question, CancellationToken ct)

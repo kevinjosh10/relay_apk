@@ -69,16 +69,16 @@ static async Task<int> Say(string utterance, bool speakAloud)
     var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
     var reasoning = new ReasoningService(http, ReasoningService.DefaultSettingsPath);
     var speech = new SpeechService(http, SpeechService.DefaultSettingsPath, () => reasoning.Settings.AllowCloud);
-    var executor = new ActionExecutor(core, apps, reasoning);
+    var executor = new ActionExecutor(core, apps, reasoning, new Relay.Engine.Screen.UiaScreen());
     using var voice = new SpeechOutput();
     using var earcons = new Earcons { Enabled = speakAloud };
     Func<string, CancellationToken, Task> speak = speakAloud
         ? async (text, ct) => { using CancellationTokenRegistration _ = ct.Register(voice.StopAll); await Speaker.SpeakAsync(speech, voice, text, Console.WriteLine, ct); }
         : (_, _) => Task.CompletedTask;
-    var planner = new ModelPlanner(reasoning, core, apps);
+    var agent = new AgentPlanner(reasoning, () => apps.Apps.Select(a => a.Name));
     Assistant? assistant = null;
     assistant = new Assistant(core, executor, new HistoryStore(HistoryStore.DefaultPath), speak, earcons, Console.WriteLine,
-        (u, ct) => planner.PlanAsync(u, assistant!.Autonomy, ct));
+        agent, reasoning, new ConsoleConsent(reasoning));
     Console.WriteLine($"you: {utterance}");
     await assistant.HandleAsync(utterance, confidence: 1f, async (question, ct) =>
     {
@@ -404,4 +404,11 @@ static async Task<int> Doctor()
 
     Console.WriteLine(problems == 0 ? "All checks passed." : $"{problems} problem(s) found.");
     return problems == 0 ? 0 : 1;
+}
+
+/// <summary>The CLI asks for screen consent like the app does, but keeps the answer for this run only.</summary>
+sealed class ConsoleConsent(ReasoningService reasoning) : IScreenConsent
+{
+    public bool ShareScreen { get; set; }
+    public string ProviderName => ReasoningService.Find(reasoning.Settings.ProviderId)?.Name ?? "your reasoning provider";
 }

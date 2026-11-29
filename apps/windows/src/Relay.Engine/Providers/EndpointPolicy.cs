@@ -17,9 +17,11 @@ public static class EndpointPolicy
             return false;
         }
         bool local = baseUri.IsLoopback;
-        if (baseUri.Scheme == Uri.UriSchemeHttp && !local)
+        // Plain http only to this computer or a private address on the user's own network (a PC
+        // running FreeLLMAPI, say); anything on the internet must be https.
+        if (baseUri.Scheme == Uri.UriSchemeHttp && !local && !IsPrivateLan(baseUri.Host))
         {
-            reason = "Only https:// addresses are allowed, except for this computer.";
+            reason = "Only https:// addresses are allowed, except for this computer or your own local network.";
             baseUri = null;
             return false;
         }
@@ -31,6 +33,18 @@ public static class EndpointPolicy
         }
         reason = string.Empty;
         return true;
+    }
+
+    /// <summary>Literal RFC 1918 / link-local IPv4 addresses only (no names, so no DNS lookups here).</summary>
+    public static bool IsPrivateLan(string host)
+    {
+        string[] parts = host.Split('.');
+        if (parts.Length != 4 || !parts.All(p => int.TryParse(p, out int n) && n is >= 0 and <= 255 && p.Length <= 3))
+        {
+            return false;
+        }
+        int[] n = parts.Select(int.Parse).ToArray();
+        return n[0] == 10 || (n[0] == 172 && n[1] is >= 16 and <= 31) || (n[0] == 192 && n[1] == 168) || (n[0] == 169 && n[1] == 254);
     }
 
     public static Uri Combine(Uri baseUri, string path) => new($"{baseUri.AbsoluteUri.TrimEnd('/')}/{path}");

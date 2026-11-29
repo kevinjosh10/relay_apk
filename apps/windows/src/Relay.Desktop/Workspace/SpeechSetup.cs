@@ -28,6 +28,8 @@ internal sealed class SpeechSetup
     private readonly StackPanel _keyRow = new() { Margin = new Thickness(0, 0, 0, 12) };
     private readonly PasswordBox _key = new();
     private readonly TextBlock _keyState = new();
+    private TextBlock _keyLabel = new();
+    private string? _keyProvider;
     private readonly TextBlock _privacy;
     private readonly TextBlock _result;
     private readonly Button _test;
@@ -93,10 +95,14 @@ internal sealed class SpeechSetup
         _model.Text = (_kind == SpeechKind.Stt ? s.SttModel : s.TtsModel) ?? string.Empty;
         _voice.Text = s.TtsVoice ?? string.Empty;
         _language.Text = (_kind == SpeechKind.Stt ? s.SttLanguage : s.TtsLanguage) ?? string.Empty;
-        _address.Text = s.CustomBaseUrl ?? string.Empty;
+        _address.Text = (p.Id == "freellmapi" ? _host.Reasoning.Settings.FreeUrl : s.CustomBaseUrl) ?? string.Empty;
         _voiceRow.Visibility = _kind == SpeechKind.Tts ? Visibility.Visible : Visibility.Collapsed;
-        _addressRow.Visibility = p.Id == "custom" ? Visibility.Visible : Visibility.Collapsed;
-        _keyRow.Visibility = p.Id == "custom" ? Visibility.Visible : Visibility.Collapsed;
+        _addressRow.Visibility = p.Id is "custom" or "freellmapi" ? Visibility.Visible : Visibility.Collapsed;
+        // Every cloud provider gets its key field right here (one Sarvam or OpenAI key covers voice,
+        // speech to text and questions); it is saved under that provider's own Credential Manager entry.
+        _keyRow.Visibility = cloud ? Visibility.Visible : Visibility.Collapsed;
+        _keyLabel.Text = $"{p.Name.ToUpperInvariant()} KEY";
+        _keyProvider = p.KeyId;
         _keyState.Text = CredentialStore.Read(p.KeyId) is { } saved ? $"SAVED · {CredentialStore.Mask(saved)}" : "NOT SAVED";
         SetHint(_model, $"Default: {(_kind == SpeechKind.Stt ? p.SttModel : p.TtsModel)}");
         SetHint(_voice, $"Default: {p.Voice}");
@@ -108,8 +114,7 @@ internal sealed class SpeechSetup
         {
             return; // the Windows status line set by the window stays
         }
-        string key = CredentialStore.Read(p.KeyId) is { } k ? $"KEY SAVED · {CredentialStore.Mask(k)}"
-            : p.Id == "custom" ? "ADD THE KEY FOR THIS ADDRESS BELOW" : $"ADD YOUR {p.Name.ToUpperInvariant()} KEY UNDER ANSWERING QUESTIONS";
+        string key = CredentialStore.Read(p.KeyId) is { } k ? $"KEY SAVED · {CredentialStore.Mask(k)}" : "ADD THE KEY BELOW";
         _status.Text = _host.Speech.IsReady(_kind, out string why)
             ? $"READY · {p.Name.ToUpperInvariant()} · {key}"
             : $"{why.ToUpperInvariant()} · {key}";
@@ -139,6 +144,18 @@ internal sealed class SpeechSetup
         SpeechSettings next = _kind == SpeechKind.Stt
             ? s with { SttModel = Clean(_model), SttLanguage = Clean(_language), CustomBaseUrl = Clean(_address) ?? s.CustomBaseUrl }
             : s with { TtsModel = Clean(_model), TtsVoice = Clean(_voice), TtsLanguage = Clean(_language), CustomBaseUrl = Clean(_address) ?? s.CustomBaseUrl };
+        string? id = _kind == SpeechKind.Stt ? s.SttProvider : s.TtsProvider;
+        if (id == "freellmapi")
+        {
+            // FreeLLMAPI's address is shared with its reasoning slot (one address for its one key).
+            next = next with { CustomBaseUrl = s.CustomBaseUrl };
+            if (Clean(_address) is { } free && free != _host.Reasoning.Settings.FreeUrl)
+            {
+                _host.Reasoning.Save(_host.Reasoning.Settings with { FreeUrl = free });
+                Refresh();
+                Changed?.Invoke();
+            }
+        }
         if (next != s)
         {
             _host.SaveSpeech(next);
@@ -166,7 +183,8 @@ internal sealed class SpeechSetup
     /// <summary>Key for the custom speech address only (Credential Manager "Relay/provider/custom-speech").</summary>
     private void BuildKeyRow(FrameworkElement owner, string what)
     {
-        _keyRow.Children.Add(Label("KEY FOR THIS ADDRESS", new Thickness(0, 0, 0, 8)));
+        _keyLabel = Label("KEY", new Thickness(0, 0, 0, 8));
+        _keyRow.Children.Add(_keyLabel);
         AutomationProperties.SetName(_key, $"{what} key for the custom address");
         var save = new Button { Content = "Save key", Style = (Style)owner.FindResource("Pill"), Margin = new Thickness(8, 0, 0, 0) };
         save.Click += (_, _) =>
@@ -176,7 +194,11 @@ internal sealed class SpeechSetup
                 _keyState.Text = "PASTE A KEY FIRST";
                 return;
             }
-            CredentialStore.Save("custom-speech", _key.Password.Trim());
+            if (_keyProvider is null)
+            {
+                return;
+            }
+            CredentialStore.Save(_keyProvider, _key.Password.Trim());
             _key.Clear();
             Refresh();
             Changed?.Invoke();

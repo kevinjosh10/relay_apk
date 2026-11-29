@@ -15,6 +15,9 @@ Honest constraints on what Relay can do, and why. Kept current as phases land.
 
 ## Current engineering state (changes as work lands)
 
+- **Screen agent (ADR-0010).** Quality depends on the reasoning model: free routers (FreeLLMAPI "auto") sometimes miscount list items, claim success early (Relay's checks catch the common cases: unsent drafts, switches still in the old state) or time out. It works only as well as each app exposes its accessibility tree; some apps hide controls (Google Messages hides its text box until focused — Relay drafts with the SMS intent instead).
+- Screen contents (never password text) go to the chosen reasoning provider only after the user's one-time consent; revoke it in settings.
+- Windows: the screen agent is unit-tested but has not been run live on this PC (it would take over mouse and keyboard). SMS isn't possible on Windows; email drafts open the default mail app.
 - **Android (2026-11-29): code complete, not yet run.** It compiles, lints and passes 20 JVM unit tests, but has not been installed on a phone or emulator. The native core needs `rustup target add aarch64-linux-android x86_64-linux-android` once before a full build.
 - Android: the volume-up + volume-down shortcut, the edge light, the task pop, typing and "it worked" checks all need Relay turned on in Accessibility settings. Without it Relay still listens from its own screen, but says it can't confirm actions.
 - Android: accessibility services don't receive volume keys while the screen is off, so the shortcut works only with the screen on. Holding both volume keys for 3 seconds is also Android's own accessibility shortcut; Relay reacts to a quick press of both.
