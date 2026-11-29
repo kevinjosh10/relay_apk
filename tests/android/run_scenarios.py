@@ -159,7 +159,7 @@ def check(spec: dict, spoken: str) -> tuple[bool, str]:
                 break
             time.sleep(2)
         digits = lambda x: re.sub(r"\D", "", x)  # noqa: E731
-        rows = [r for r in sent_sms().splitlines() if re.search(r"type=(2|4|5|6)", r)]
+        rows = [r for r in sent_sms().splitlines() if re.search(r"type=(2|4|5|6),", r)]
         hit = [r for r in rows if spec["text"].lower() in r.lower() and (not spec.get("to") or digits(spec["to"])[-7:] in digits(r))]
         return bool(hit), f"{len(hit)} matching outgoing"
     if kind == "screen":
