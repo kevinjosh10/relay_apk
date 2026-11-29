@@ -30,8 +30,13 @@ class AgentPlanner(private val reasoning: ReasoningService, private val appNames
             append(screen ?: "(not available: the user hasn't shared the screen, or Relay can't read it)\n")
         }
         var r = reasoning.chat(SYSTEM, user, 600)
-        if (!r.ok && (r.message.contains("timeout", true) || r.message.contains("took too long", true) || r.message.contains("having problems"))) {
-            r = reasoning.chat(SYSTEM, user, 600) // one retry: free providers time out now and then
+        // Free providers time out now and then: two more tries, with a short back-off.
+        var tries = 0
+        while (!r.ok && tries < 2 && (r.message.contains("timeout", true) || r.message.contains("timed out", true) ||
+                r.message.contains("took too long", true) || r.message.contains("having problems") || r.message.contains("over your limit"))) {
+            Thread.sleep(1500L * (tries + 1))
+            r = reasoning.chat(SYSTEM, user, 600)
+            tries++
         }
         if (!r.ok) return Result.failure(IllegalStateException(r.message))
         var json = ModelPlanner.extractJson(r.message)
@@ -104,6 +109,8 @@ How to work:
 - In a conversation where no text box is listed (some apps hide it until it's focused), use compose_message with that conversation's number.
 - To text or email someone, the most reliable way is compose_message with their number/address (read it from the screen, e.g. a conversation shows "555-1002"), then tap Send on the next screen.
 - "the 3rd conversation/item" means the 3rd matching item from the top of the list on screen.
+- In Settings, use its search box to find a setting quickly instead of guessing which page it's on.
+- Get past first-run, sign-in and "what's new" screens with the option that skips them ("Use without an account", "No thanks", "Not now", "Skip", "Got it").
 - If what you need isn't visible, scroll or go back; don't guess. If a step didn't change the screen, try a different way; never repeat the same failing step more than twice.
 - Never type passwords, PINs or OTPs and never complete payments: answer "unsupported" and say the user must do that part.
 - Pressing Send, Pay, Delete, Call and similar is allowed: Relay asks the user to confirm before it happens.

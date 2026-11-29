@@ -55,7 +55,7 @@ public sealed record Experience
 /// window in front can be explored, repeated and re-told by voice at any time.
 /// </summary>
 public sealed class ExperienceController(string path, Func<IScreenAccess> screen, Func<string, CancellationToken, Task> speak, Action stopSpeaking,
-    Action<Experience> applied, Action<string> runCommand)
+    Action<Experience> applied, Action<UiElement> pressElement)
 {
     private ScreenSnapshot? _lastScreen;
     private ScreenSnapshot? _explore;
@@ -137,7 +137,7 @@ public sealed class ExperienceController(string path, Func<IScreenAccess> screen
         if (t is "press this" or "tap this" or "activate" or "open this" or "select this" or "press it" or "click this" or "click it")
         {
             UiElement? e = _explore?.Elements.ElementAtOrDefault(_index);
-            return e is null ? ct => Say("Say “next item” first to choose something.", ct) : _ => { runCommand($"tap {e.Label}"); return Task.CompletedTask; };
+            return e is null ? ct => Say("Say “next item” first to choose something.", ct) : _ => { pressElement(e); return Task.CompletedTask; }; // the element itself, never its label as a command
         }
         return null;
     }

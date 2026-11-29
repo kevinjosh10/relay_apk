@@ -55,8 +55,8 @@ public sealed class ActionExecutor(RelayCore core, AppCatalog catalog, Providers
             TellDate => new ActionResult(Outcome.Completed, $"It's {DateTime.Now.ToString("dddd, d MMMM", CultureInfo.InvariantCulture)}.", "local clock"),
             Ask q => await AnswerAsync(q.Question, ct),
             Stop or StopListening => new ActionResult(Outcome.Completed, string.Empty, "handled by the assistant"),
-            Tap t => await OnScreenAsync($"press {t.Label}", s => s.TapAsync(t.Target, secondary: false), ct),
-            LongPress l => await OnScreenAsync($"right-click {l.Label}", s => s.TapAsync(l.Target, secondary: true), ct),
+            Tap t => await OnScreenAsync($"press {t.Label}", s => s.TapAsync(t.Target, secondary: false, t.Label), ct),
+            LongPress l => await OnScreenAsync($"right-click {l.Label}", s => s.TapAsync(l.Target, secondary: true, l.Label), ct),
             SetText f => Fill(f),
             Scroll sc => await OnScreenAsync("scroll", s => Task.FromResult(s.Scroll(sc.Direction, sc.Target)), ct),
             PressKey k => await OnScreenAsync($"press {k.Key}", s => Task.FromResult(s.PressKey(k.Key)), ct),
@@ -75,7 +75,7 @@ public sealed class ActionExecutor(RelayCore core, AppCatalog catalog, Providers
         {
             return new ActionResult(Outcome.Failed, "I can't act on the screen from here.", "no screen access");
         }
-        int? before = screen.Snapshot()?.Signature;
+        int? before = screen.PeekSignature(); // never renumber elements between approval and action
         IntPtr fgBefore = WindowManager.Foreground()?.Handle ?? IntPtr.Zero;
         if (await act(screen) is { } why)
         {
@@ -84,7 +84,7 @@ public sealed class ActionExecutor(RelayCore core, AppCatalog catalog, Providers
         for (int waited = 0; waited < 1500; waited += 150)
         {
             await Task.Delay(150, ct);
-            if ((WindowManager.Foreground()?.Handle ?? IntPtr.Zero) != fgBefore || screen.Snapshot()?.Signature != before)
+            if ((WindowManager.Foreground()?.Handle ?? IntPtr.Zero) != fgBefore || screen.PeekSignature() != before)
             {
                 return new ActionResult(Outcome.Completed, string.Empty, $"screen changed after {what}");
             }

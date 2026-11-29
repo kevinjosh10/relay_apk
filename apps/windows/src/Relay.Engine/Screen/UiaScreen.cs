@@ -10,8 +10,13 @@ public interface IScreenAccess
 {
     /// <summary>The app window in front (never Relay's own) as numbered elements; null if it can't be read.</summary>
     ScreenSnapshot? Snapshot();
-    /// <summary>Press element [id] of the last snapshot (right-click when <paramref name="secondary"/>); null when done, else why not.</summary>
-    Task<string?> TapAsync(int id, bool secondary);
+    /// <summary>
+    /// Press element [id] of the last snapshot (right-click when <paramref name="secondary"/>), but only if it
+    /// is still the element policy approved (<paramref name="expectedLabel"/>); null when done, else why not.
+    /// </summary>
+    Task<string?> TapAsync(int id, bool secondary, string expectedLabel);
+    /// <summary>What's on screen now, as a signature, WITHOUT renumbering the elements actions refer to.</summary>
+    int? PeekSignature();
     /// <summary>Replace the text of field [id]; (why not, field text afterwards).</summary>
     (string? Why, string? Text) SetText(int id, string text);
     string? Scroll(string direction, int? id);
@@ -35,7 +40,11 @@ public sealed class UiaScreen : IScreenAccess
 
     public event Action<(int Left, int Top, int Right, int Bottom)>? Highlight;
 
-    public ScreenSnapshot? Snapshot()
+    public ScreenSnapshot? Snapshot() => Read(remember: true);
+
+    public int? PeekSignature() => Read(remember: false)?.Signature;
+
+    private ScreenSnapshot? Read(bool remember)
     {
         WindowInfo? target = TargetWindow();
         if (target is null)
@@ -58,7 +67,7 @@ public sealed class UiaScreen : IScreenAccess
             cache.Add(p);
         }
         var elements = new List<UiElement>();
-        _nodes.Clear();
+        var nodes = new Dictionary<int, AutomationElement>();
         AutomationElementCollection found;
         using (cache.Activate())
         {
@@ -85,7 +94,7 @@ public sealed class UiaScreen : IScreenAccess
                 if (u is not null)
                 {
                     elements.Add(u);
-                    _nodes[u.Id] = el;
+                    nodes[u.Id] = el;
                 }
             }
             catch (Exception e) when (e is ElementNotAvailableException or COMException or InvalidOperationException)
@@ -93,8 +102,18 @@ public sealed class UiaScreen : IScreenAccess
                 // element went away while reading: skip it
             }
         }
-        _last = new ScreenSnapshot(AppName(target), target.ProcessName, target.Title, elements);
-        return _last;
+        var snapshot = new ScreenSnapshot(AppName(target), target.ProcessName, target.Title, elements);
+        if (remember)
+        {
+            // Only a snapshot shown to the planner/user defines what element numbers mean.
+            _nodes.Clear();
+            foreach ((int id, AutomationElement el) in nodes)
+            {
+                _nodes[id] = el;
+            }
+            _last = snapshot;
+        }
+        return snapshot;
     }
 
     private static readonly AutomationProperty[] Props =
@@ -203,7 +222,7 @@ public sealed class UiaScreen : IScreenAccess
         }
     }
 
-    public async Task<string?> TapAsync(int id, bool secondary)
+    public async Task<string?> TapAsync(int id, bool secondary, string expectedLabel)
     {
         AutomationElement? el = Live(id);
         if (el is null)
@@ -212,6 +231,13 @@ public sealed class UiaScreen : IScreenAccess
         }
         try
         {
+            // Never press something other than what policy approved.
+            string now = el.Current.IsPassword ? "Password" : el.Current.Name.Trim();
+            string want = _last?.Element(id)?.Label ?? expectedLabel;
+            if (!string.Equals(now.Length > 120 ? now[..120] : now, want, StringComparison.Ordinal) && !(now.Length == 0 && want == _last?.Element(id)?.Role))
+            {
+                return "The screen changed before I could press that, so I didn't.";
+            }
             if (!el.Current.IsEnabled)
             {
                 return "That item is turned off (disabled) right now.";

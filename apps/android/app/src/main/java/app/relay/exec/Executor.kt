@@ -30,8 +30,10 @@ interface ScreenAccess {
     fun typeIntoFocused(text: String): TypeResult
     /** The app in front as numbered elements; null when it can't be read (or it's Relay itself). */
     fun snapshot(): Screen?
-    /** Press (or press and hold) element [id] of the last snapshot; null when done, else why not. */
-    suspend fun tap(id: Int, long: Boolean): String?
+    /** Press (or hold) element [id] of the last snapshot if it's still the approved one ([expectedLabel]); null when done, else why not. */
+    suspend fun tap(id: Int, long: Boolean, expectedLabel: String): String?
+    /** What's on screen now, WITHOUT renumbering the elements actions refer to. */
+    fun peekSignature(): Int?
     /** Replace the text of field [id]; (why not, field text afterwards). */
     fun setText(id: Int, text: String): Pair<String?, String?>
     suspend fun scroll(direction: String, id: Int?): String?
@@ -78,8 +80,8 @@ class Executor(
             ActionResult(if (it.ok) Outcome.Completed else Outcome.Failed, it.message, if (it.ok) "answered by the reasoning provider" else "reasoning unavailable")
         }
         RelayAction.Stop, RelayAction.StopListening -> ActionResult(Outcome.Completed, "", "handled by the assistant")
-        is RelayAction.Tap -> onScreen("press ${action.label}") { s -> s.highlight(action.target); delay(220); s.tap(action.target, long = false) }
-        is RelayAction.LongPress -> onScreen("press and hold ${action.label}") { s -> s.highlight(action.target); delay(220); s.tap(action.target, long = true) }
+        is RelayAction.Tap -> onScreen("press ${action.label}") { s -> s.highlight(action.target); delay(220); s.tap(action.target, long = false, action.label) }
+        is RelayAction.LongPress -> onScreen("press and hold ${action.label}") { s -> s.highlight(action.target); delay(220); s.tap(action.target, long = true, action.label) }
         is RelayAction.Scroll -> onScreen("scroll") { s -> s.scroll(action.direction, action.target) }
         is RelayAction.SetText -> fill(action)
         is RelayAction.ComposeMessage -> compose(action)
@@ -151,10 +153,10 @@ class Executor(
      */
     private suspend fun onScreen(what: String, act: suspend (ScreenAccess) -> String?): ActionResult {
         val s = screen() ?: return needAccessibility(what)
-        val before = s.snapshot()?.signature
+        val before = s.peekSignature() // never renumber elements between approval and action
         val pkgBefore = s.foregroundPackage
         act(s)?.let { reason -> return ActionResult(Outcome.Failed, reason, "refused: $what") }
-        val changed = waitFor(1500) { s.foregroundPackage != pkgBefore || s.snapshot()?.signature != before }
+        val changed = waitFor(1500) { s.foregroundPackage != pkgBefore || s.peekSignature() != before }
         return if (changed) ActionResult(Outcome.Completed, "", "screen changed after $what")
         else ActionResult(Outcome.Pending, "", "no visible change after $what")
     }

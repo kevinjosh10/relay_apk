@@ -76,7 +76,7 @@ public sealed class RelayHost : IDisposable
         Speech = new SpeechService(http, speechPath, () => Reasoning.Settings.AllowCloud, freeUrl: () => Reasoning.Settings.FreeUrl);
         var executor = new ActionExecutor(Core, Apps, Reasoning, Screen);
         Experience = new ExperienceController(Hosting.Experience.DefaultPath, () => Screen, SpeakAsync, _voice.StopAll,
-            x => _voice.Configure(x.Rate, x.Voice), command => Submit(command));
+            x => _voice.Configure(x.Rate, x.Voice), PressElement);
         _voice.Configure(Experience.Current.Rate, Experience.Current.Voice);
         Screen.Highlight += r => { if (!Experience.Current.Accessibility) Highlight?.Invoke(r); };
         var agent = new AgentPlanner(Reasoning, () => Apps.Apps.Select(a => a.Name));
@@ -225,6 +225,44 @@ public sealed class RelayHost : IDisposable
         Log?.Invoke(SpeechService.Describe(settings));
     }
 
+    /// <summary>"Press this" while exploring: tap that exact element, authorized like any other step.</summary>
+    public void PressElement(UiElement element)
+    {
+        CancellationTokenSource started;
+        lock (_gate)
+        {
+            if (_current is not null)
+            {
+                return;
+            }
+            started = _current = new CancellationTokenSource();
+        }
+        BusyChanged?.Invoke(true);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Assistant.PressElementAsync(element, AskAsync, started.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                Log?.Invoke("interrupted");
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (_current == started)
+                    {
+                        _current = null;
+                    }
+                }
+                started.Dispose();
+                BusyChanged?.Invoke(false);
+            }
+        });
+    }
+
     /// <summary>Answer the pending yes/no question from a button.</summary>
     public void Answer(bool yes) => _pendingAnswer?.TrySetResult(yes ? "yes" : "no");
 
@@ -319,6 +357,11 @@ public sealed class RelayHost : IDisposable
         if (Experience.Current.ScreenReaderSpeaks && NativeScreenReader.IsRunning())
         {
             Announce?.Invoke(text);
+            // The screen reader's speech isn't observable: stay deaf for about as long as it talks
+            // (~14 characters a second, plus a margin) so Relay never hears its own question.
+            Task readerTalking = Task.Delay(TimeSpan.FromMilliseconds(600 + text.Length * 70), CancellationToken.None);
+            _input?.SuppressWhile(readerTalking.ContinueWith(_ => true, TaskScheduler.Default));
+            await readerTalking;
             return;
         }
         Task<bool> speaking = SpeakCoreAsync(text, ct);

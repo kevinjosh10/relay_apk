@@ -51,8 +51,11 @@ data class Screen(val app: String, val packageName: String, val title: String, v
     /** Best element for a spoken name ("switch camera"), using relay-core's name ranking. */
     fun find(spoken: String, rank: (String, List<String>) -> List<Pair<String, Float>>): UiElement? {
         val candidates = elements.filter { it.label.isNotBlank() && (it.clickable || it.editable || it.role in setOf("switch", "checkbox", "tab", "item", "link", "button")) }
-        candidates.firstOrNull { it.label.equals(spoken, ignoreCase = true) }?.let { return it }
-        val best = rank(spoken, candidates.map { it.label }).firstOrNull() ?: return null
+        fun norm(s: String) = s.lowercase().replace("&", " and ").replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+        val wanted = norm(spoken)
+        candidates.firstOrNull { norm(it.label) == wanted }?.let { return it }
+        candidates.firstOrNull { norm(it.label).startsWith(wanted) }?.let { return it }
+        val best = rank(wanted, candidates.map { norm(it.label) }).firstOrNull()?.let { (n, sc) -> candidates.first { c -> norm(c.label) == n }.label to sc } ?: return null
         if (best.second < 0.55f) return null
         return candidates.firstOrNull { it.label == best.first }
     }

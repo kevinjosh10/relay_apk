@@ -128,7 +128,7 @@ class RelayHost(private val app: Context) {
         settings, { RelayAccessibilityService.access }, ::speak, { voice.stopAll() },
         { outcome -> RelayAccessibilityService.feedback(outcome, settings.experience.haptics) },
         { x -> voice.configure(x.rate, x.language, x.privateAudio, x.screenReaderStream) },
-        { command -> submit(command) },
+        { element -> pressElement(element) },
     )
     private val assistant: Assistant = Assistant(core, executor, history, ::speak, { line -> android.util.Log.i("Relay", line) },
         agent, reasoning, { RelayAccessibilityService.access }, consent,
@@ -246,6 +246,22 @@ class RelayHost(private val app: Context) {
                 return
             }
             current = launchRequest(text, confidence).also { it.start() }
+        }
+    }
+
+    /** "Press this" while exploring: tap that exact element, authorized like any other step. */
+    fun pressElement(element: app.relay.exec.UiElement) {
+        synchronized(gate) {
+            if (current != null) return
+            current = scope.launch(start = CoroutineStart.LAZY) {
+                _state.update { it.copy(busy = true) }
+                try {
+                    assistant.pressElement(element, ::ask)
+                } finally {
+                    _state.update { it.copy(busy = false, step = 0, total = 0, stepText = "") }
+                    replayQueued(coroutineContext[Job])
+                }
+            }.also { it.start() }
         }
     }
 

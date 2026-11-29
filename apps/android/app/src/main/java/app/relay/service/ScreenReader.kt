@@ -24,7 +24,12 @@ class ScreenReader(private val service: AccessibilityService, private val appLab
 
     fun bounds(id: Int): IntArray? = lastScreen?.element(id)?.bounds
 
-    fun snapshot(): Screen? {
+    fun snapshot(): Screen? = read(remember = true)
+
+    /** What's on screen now WITHOUT renumbering the elements actions refer to. */
+    fun peekSignature(): Int? = read(remember = false)?.signature
+
+    private fun read(remember: Boolean): Screen? {
         val root = service.rootInActiveWindow ?: return null
         val pkg = root.packageName?.toString().orEmpty()
         if (pkg == service.packageName) return null // never Relay itself
@@ -38,8 +43,13 @@ class ScreenReader(private val service: AccessibilityService, private val appLab
             map[id] = f
         }
         val title = root.window?.title?.toString().orEmpty().takeIf { it != appLabel(pkg) }.orEmpty()
-        nodes = map
-        return Screen(appLabel(pkg), pkg, title, elements).also { lastScreen = it }
+        val screen = Screen(appLabel(pkg), pkg, title, elements)
+        if (remember) {
+            // Only a snapshot shown to the planner/user defines what element numbers mean.
+            nodes = map
+            lastScreen = screen
+        }
+        return screen
     }
 
     private fun walk(node: AccessibilityNodeInfo, out: MutableList<UiElement>, map: MutableMap<Int, AccessibilityNodeInfo>, insideItem: Boolean, depth: Int) {
@@ -132,8 +142,14 @@ class ScreenReader(private val service: AccessibilityService, private val appLab
 
     private fun live(id: Int): AccessibilityNodeInfo? = nodes[id]?.takeIf { it.refresh() }
 
-    suspend fun tap(id: Int, long: Boolean): Outcome {
+    suspend fun tap(id: Int, long: Boolean, expectedLabel: String): Outcome {
         val node = live(id) ?: return Outcome.Refused("That item isn't on the screen any more.")
+        // Never press something other than what policy approved.
+        val approved = lastScreen?.element(id)
+        val nowLabel = ownLabel(node).ifBlank { if (node.isClickable && !node.isScrollable) childText(node, 3) else "" }.take(120)
+        if (approved == null || (nowLabel != approved.label && !(nowLabel.isBlank() && expectedLabel == approved.role))) {
+            return Outcome.Refused("The screen changed before I could press that, so I didn't.")
+        }
         if (!node.isEnabled) return Outcome.Refused("That item is turned off (disabled) right now.")
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         var target: AccessibilityNodeInfo? = node

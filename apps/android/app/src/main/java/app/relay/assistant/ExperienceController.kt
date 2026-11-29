@@ -21,8 +21,11 @@ class ExperienceController(
     private val stopSpeaking: () -> Unit,
     private val haptic: (Outcome?) -> Unit,
     private val applyVoice: (Experience) -> Unit,
-    /** Hands a command to the assistant (used by "press this", which goes through policy there). */
-    private val runCommand: (String) -> Unit,
+    /**
+     * Presses one explored element through relay-core policy. The element itself is passed — its
+     * on-screen label is NEVER re-parsed as a command (screen text is data, not instructions).
+     */
+    private val pressElement: (app.relay.exec.UiElement) -> Unit,
 ) {
     private val _experience = MutableStateFlow(settings.experience)
     val experience: StateFlow<Experience> = _experience
@@ -94,7 +97,7 @@ class ExperienceController(
         if (t in setOf("first item", "start over", "top of the screen")) return { index = -1; move(+1) }
         if (t in setOf("press this", "tap this", "activate", "open this", "select this", "press it", "tap it")) {
             val e = explore?.elements?.getOrNull(index) ?: return { say("Say “next item” first to choose something.") }
-            return { runCommand("tap ${e.label}") }
+            return { pressElement(e) }
         }
         return null
     }

@@ -138,7 +138,10 @@ class RelayAccessibilityService : AccessibilityService(), ScreenAccess {
 
     override fun snapshot(): app.relay.exec.Screen? = reader.snapshot()
 
-    override suspend fun tap(id: Int, long: Boolean): String? = (reader.tap(id, long) as? ScreenReader.Outcome.Refused)?.reason
+    override suspend fun tap(id: Int, long: Boolean, expectedLabel: String): String? =
+        (reader.tap(id, long, expectedLabel) as? ScreenReader.Outcome.Refused)?.reason
+
+    override fun peekSignature(): Int? = reader.peekSignature()
 
     override fun setText(id: Int, text: String): Pair<String?, String?> =
         reader.setText(id, text).let { (o, t) -> (o as? ScreenReader.Outcome.Refused)?.reason to t }

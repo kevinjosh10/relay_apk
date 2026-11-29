@@ -77,7 +77,10 @@ class Assistant(
         // Questions go to the agent too when it's available: "what alarms do I have" needs the phone's
         // screen, and general questions it simply answers.
         val question = plan.steps.any { it.action is RelayAction.Ask } && reasoning.isConfigured().first
-        val local = plan.steps.isNotEmpty() && plan.unresolved.isEmpty() && !unknownApp && !question
+        // Web shortcuts ("open gmail", "search youtube for...", "look up...") are better done in the
+        // real app, past first-run screens, or simply answered: the agent does that when it's available.
+        val web = plan.steps.any { it.action is RelayAction.OpenUrl || it.action is RelayAction.WebSearch } && reasoning.isConfigured().first
+        val local = plan.steps.isNotEmpty() && plan.unresolved.isEmpty() && !unknownApp && !question && !web
 
         if (!local) {
             if (reasoning.isConfigured().first) return runAgent(utterance, confidence, ask, reports)
@@ -150,6 +153,20 @@ class Assistant(
         return reports
     }
 
+    /** Press one element the user chose while exploring. Built from the element itself and authorized by relay-core. */
+    suspend fun pressElement(el: app.relay.exec.UiElement, ask: Ask): List<StepReport> {
+        val reports = mutableListOf<StepReport>()
+        val label = el.label.ifBlank { el.role }
+        val step = core.decide(JSONArray().put(Models.toJson(RelayAction.Tap(el.id, label, el.role))), isFinal = true, autonomy).steps.firstOrNull()
+        if (step == null) {
+            finish("I can't press that.")
+            return reports
+        }
+        val result = authorizeAndRun("press \u201c$label\u201d", step, 0, 1, ask, reports)
+        finish(result?.spoken?.ifBlank { null } ?: if (result?.outcome == Outcome.Completed) "Pressed $label." else lastSpoken(reports))
+        return reports
+    }
+
     // ------------------------------------------------------------------ the screen agent
 
     private suspend fun runAgent(goal: String, confidence: Float, ask: Ask, reports: MutableList<StepReport>): List<StepReport> {
@@ -196,6 +213,13 @@ class Assistant(
                 done += "NOT DONE YET (checked): the message is written but its Send button hasn't been pressed."
                 log("  (done claim rejected) draft not sent")
                 return@repeat
+            }
+            if (turn.type == "done") {
+                toggleNotDone(goal, if (shareScreen) readScreen() else null)?.let { why ->
+                    done += "NOT DONE YET (checked): $why"
+                    log("  (done claim rejected) $why")
+                    return@repeat
+                }
             }
             if (turn.type == "done" && verifyChecks < 2) {
                 // Never report a result that didn't happen: check the claim against the screen and step log.
@@ -265,6 +289,26 @@ class Assistant(
             delay(400L + attempt * 200L)
         }
         return screen()?.snapshot()
+    }
+
+    /**
+     * Deterministic check for on/off requests: if the user asked to turn X on (or off) and X's switch
+     * on screen still shows the opposite, the goal isn't done, whatever the model says.
+     */
+    private fun toggleNotDone(goal: String, snap: Screen?): String? {
+        snap ?: return null
+        val g = goal.lowercase()
+        val wantOn = Regex("\\b(turn|switch|put) (it |that )?on\\b|\\benable\\b|\\bturn on\\b").containsMatchIn(g)
+        val wantOff = Regex("\\b(turn|switch|put) (it |that )?off\\b|\\bdisable\\b|\\bturn off\\b").containsMatchIn(g)
+        if (wantOn == wantOff) return null
+        val words = g.split(Regex("[^a-z0-9-]+")).filter { it.length > 2 && it !in setOf("turn", "switch", "the", "and", "then", "off", "enable", "disable", "mode", "put", "screen", "please", "settings") }
+        val target = snap.elements.filter { (it.role == "switch" || "on" in it.states || "off" in it.states) }
+            .firstOrNull { el -> words.any { w -> el.label.lowercase().contains(w) } } ?: return null
+        return when {
+            wantOn && "off" in target.states -> "\u201c${target.label}\u201d still shows off."
+            wantOff && "on" in target.states -> "\u201c${target.label}\u201d still shows on."
+            else -> null
+        }
     }
 
     /** Fill element labels from the real screen, then let relay-core validate and authorize. */

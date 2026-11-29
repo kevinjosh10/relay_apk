@@ -160,6 +160,21 @@ public sealed partial class Assistant(
         return reports;
     }
 
+    /// <summary>Press one element the user chose while exploring; built from the element itself and authorized by relay-core.</summary>
+    public async Task PressElementAsync(UiElement el, Func<string, CancellationToken, Task<string?>> ask, CancellationToken ct)
+    {
+        var reports = new List<StepReport>();
+        PlannedStep? step = core.Decide(new JsonArray(TapJson(el)), true, Autonomy).Steps.FirstOrDefault();
+        if (step is null)
+        {
+            await FinishAsync("I can't press that.", ct);
+            return;
+        }
+        string label = el.Label.Length > 0 ? el.Label : el.Role;
+        ActionResult? result = await AuthorizeAndRunAsync($"press \u201c{label}\u201d", step, 0, 1, ask, reports, ct);
+        await FinishAsync(result is { Spoken.Length: > 0 } ? result.Spoken : result?.Outcome == Outcome.Completed ? $"Pressed {label}." : reports.LastOrDefault()?.Spoken ?? string.Empty, ct);
+    }
+
     // ------------------------------------------------------------------ the screen agent
 
     private async Task<IReadOnlyList<StepReport>> RunAgentAsync(string goal, float confidence, Func<string, CancellationToken, Task<string?>> ask, List<StepReport> reports, CancellationToken ct)
