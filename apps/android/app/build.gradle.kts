@@ -43,7 +43,7 @@ android {
             }
         }
     }
-    ndkVersion = "27.1.12297006"
+    ndkVersion = "28.2.13676358"
 
     // Release signing: the owner's keystore, provided only through environment variables (CI secrets).
     // Without them a release build is left unsigned and the release workflow ships the debug APK instead.
@@ -65,8 +65,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -81,7 +81,7 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
-kotlin { jvmToolchain(17) }
+kotlin { jvmToolchain(21) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.08.00")

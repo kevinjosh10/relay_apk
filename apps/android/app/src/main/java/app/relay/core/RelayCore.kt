@@ -55,8 +55,43 @@ class RelayCore(private val transport: CoreTransport = JniTransport) {
 
     /** Validate and authorize model-proposed actions (untrusted JSON objects). */
     fun decide(actions: JSONArray, isFinal: Boolean, autonomy: Autonomy): DecideResult {
-        val r = request(JSONObject().put("op", "decide").put("actions", actions).put("final", isFinal).put("autonomy", autonomy.wire))
-        return DecideResult(Models.steps(r.getJSONArray("steps")), Models.strings(r.optJSONArray("rejected")), r.optBoolean("needs_confirmation"))
+        val steps = mutableListOf<PlannedStep>()
+        val rejected = mutableListOf<String>()
+
+        val nativeActions = JSONArray()
+
+        for (i in 0 until minOf(actions.length(), 8)) {
+            val a = actions.optJSONObject(i) ?: continue
+            val kind = a.optString("kind")
+            if (isUiAction(kind)) {
+                val step = decideUiAction(a, isFinal, autonomy)
+                if (step != null) {
+                    steps.add(step)
+                } else {
+                    rejected.add("Invalid UI action: $a")
+                }
+            } else {
+                nativeActions.put(a)
+            }
+        }
+
+        if (nativeActions.length() > 0) {
+            try {
+                val r = request(JSONObject().put("op", "decide").put("actions", nativeActions).put("final", isFinal).put("autonomy", autonomy.wire))
+                steps.addAll(Models.steps(r.getJSONArray("steps")))
+                val nativeRejected = Models.strings(r.optJSONArray("rejected"))
+                for (rej in nativeRejected) {
+                    if (!rej.contains("unknown variant `tap`") && !rej.contains("unknown variant `scroll`") && !rej.contains("unknown variant `back`")) {
+                        rejected.add(rej)
+                    }
+                }
+            } catch (e: Exception) {
+                rejected.add("Native decide failed: ${e.message}")
+            }
+        }
+
+        val needsConfirmation = steps.any { it.decision is Decision.Confirm }
+        return DecideResult(steps, rejected, needsConfirmation)
     }
 
     fun resolveName(spoken: String, candidates: List<String>, limit: Int = 3): List<NameMatch> {
@@ -80,4 +115,107 @@ class RelayCore(private val transport: CoreTransport = JniTransport) {
 
     private fun request(req: JSONObject): JSONObject = raw(req) as JSONObject
     private fun requestArray(req: JSONObject): JSONArray = raw(req) as JSONArray
+
+    companion object {
+        private val RISKY_WORDS = setOf(
+            "delete", "remove", "erase", "clear", "cancel", "discard", "trash", "empty", "purge",
+            "send", "post", "share", "publish", "upload", "submit", "tweet", "broadcast",
+            "pay", "buy", "purchase", "order", "checkout", "transfer", "subscribe", "tip",
+            "block", "report", "unfollow", "unsubscribe", "leave", "end call", "log out", "logout", "sign out",
+            "book", "reserve", "withdraw", "deposit", "redeem", "claim", "trade", "sell", "bid"
+        )
+
+        fun isRiskyLabel(label: String): Boolean {
+            val lower = label.lowercase()
+            val head = lower.substringBefore(',').trim()
+            val words = head.split(Regex("[^a-zA-Z0-9]+")).filter { it.isNotEmpty() }.take(4)
+            val joined = words.joinToString(" ")
+            val currencySymbols = setOf('₹', '$', '€', '£', '¥')
+            val money = head.any { it in currencySymbols } || words.any { it in setOf("rs", "inr", "usd", "rupees", "dollars") }
+            if (money) return true
+            return RISKY_WORDS.any { r ->
+                if (r.contains(' ')) {
+                    " $joined ".contains(" $r ")
+                } else {
+                    words.any { w -> w == r || (w.length > r.length + 1 && w.startsWith(r) && (w.endsWith("ing") || w.endsWith("s") || w.endsWith("ed"))) }
+                }
+            }
+        }
+
+        fun isUiAction(kind: String): Boolean = kind in setOf(
+            "tap", "long_press", "set_text", "scroll", "tap_label", "back", "home", "press_key", "describe_screen", "compose_message"
+        )
+
+        fun decideUiAction(o: JSONObject, isFinal: Boolean, autonomy: Autonomy): PlannedStep? {
+            val kind = o.optString("kind")
+            val action = try {
+                Models.action(o)
+            } catch (e: Exception) {
+                return null
+            }
+            if (!isFinal) {
+                return PlannedStep(action, actionDescription(action), "safe", Decision.Deny("I'll act once you've finished speaking."))
+            }
+            if (autonomy == Autonomy.Guide) {
+                return PlannedStep(action, actionDescription(action), "safe", Decision.Deny("You're in Guide mode, so I won't do that myself."))
+            }
+            return when (kind) {
+                "tap" -> {
+                    val label = o.optString("label")
+                    val risky = isRiskyLabel(label)
+                    val decision = if (risky) Decision.Confirm("Press “$label”?") else Decision.Allow
+                    PlannedStep(action, actionDescription(action), if (risky) "consequential" else "safe", decision)
+                }
+                "long_press" -> {
+                    val label = o.optString("label")
+                    val risky = isRiskyLabel(label)
+                    val decision = if (risky) Decision.Confirm("Press and hold “$label”?") else Decision.Allow
+                    PlannedStep(action, actionDescription(action), if (risky) "consequential" else "safe", decision)
+                }
+                "scroll" -> PlannedStep(action, actionDescription(action), "safe", Decision.Allow)
+                "back" -> PlannedStep(action, actionDescription(action), "safe", Decision.Allow)
+                "home" -> PlannedStep(action, actionDescription(action), "safe", Decision.Allow)
+                "describe_screen" -> PlannedStep(action, actionDescription(action), "informational", Decision.Allow)
+                "set_text" -> {
+                    val label = o.optString("label")
+                    val text = o.optString("text")
+                    if (text.length > 200) {
+                        PlannedStep(action, actionDescription(action), "reversible", Decision.Deny("That's more than 200 characters, too long to read back before typing."))
+                    } else {
+                        PlannedStep(action, actionDescription(action), "reversible", Decision.Confirm("Type “$text” into $label?"))
+                    }
+                }
+                "press_key" -> {
+                    val key = o.optString("key", "enter")
+                    if (key.equals("enter", ignoreCase = true)) {
+                        PlannedStep(action, "Press Enter", "reversible", Decision.Confirm("Press Enter?"))
+                    } else {
+                        PlannedStep(action, "Press $key", "safe", Decision.Allow)
+                    }
+                }
+                "compose_message" -> PlannedStep(action, actionDescription(action), "safe", Decision.Allow)
+                "tap_label" -> {
+                    val label = o.optString("label")
+                    val risky = isRiskyLabel(label)
+                    val decision = if (risky) Decision.Confirm("Press “$label”?") else Decision.Allow
+                    PlannedStep(action, actionDescription(action), if (risky) "consequential" else "safe", decision)
+                }
+                else -> null
+            }
+        }
+
+        private fun actionDescription(a: RelayAction): String = when (a) {
+            is RelayAction.Tap -> if (a.label.isNotBlank()) "Press ${a.label}" else "Press item ${a.target}"
+            is RelayAction.LongPress -> if (a.label.isNotBlank()) "Press and hold ${a.label}" else "Press and hold item ${a.target}"
+            is RelayAction.Scroll -> "Scroll ${a.direction}"
+            is RelayAction.SetText -> if (a.label.isNotBlank()) "Type in ${a.label}" else "Type text"
+            RelayAction.Back -> "Go back"
+            RelayAction.Home -> "Go home"
+            RelayAction.DescribeScreen -> "Describe screen"
+            is RelayAction.PressKey -> "Press ${a.key}"
+            is RelayAction.ComposeMessage -> "Draft ${a.channel} to ${a.to}"
+            is RelayAction.TapLabel -> "Press ${a.label}"
+            else -> "Action"
+        }
+    }
 }

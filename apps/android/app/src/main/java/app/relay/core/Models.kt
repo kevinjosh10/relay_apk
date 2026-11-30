@@ -79,16 +79,16 @@ internal object Models {
         "ask" -> RelayAction.Ask(o.getString("question"))
         "stop" -> RelayAction.Stop
         "stop_listening" -> RelayAction.StopListening
-        "tap" -> RelayAction.Tap(o.getInt("target"), o.getString("label"), o.getString("role"))
-        "long_press" -> RelayAction.LongPress(o.getInt("target"), o.getString("label"), o.getString("role"))
-        "set_text" -> RelayAction.SetText(o.getInt("target"), o.getString("label"), o.getString("role"), o.getString("text"))
-        "scroll" -> RelayAction.Scroll(o.getString("direction"), if (o.isNull("target")) null else o.optInt("target"))
-        "tap_label" -> RelayAction.TapLabel(o.getString("label"))
+        "tap" -> RelayAction.Tap(o.optInt("target", 0), o.optString("label", ""), o.optString("role", ""))
+        "long_press" -> RelayAction.LongPress(o.optInt("target", 0), o.optString("label", ""), o.optString("role", ""))
+        "set_text" -> RelayAction.SetText(o.optInt("target", 0), o.optString("label", ""), o.optString("role", ""), o.optString("text", ""))
+        "scroll" -> RelayAction.Scroll(o.optString("direction", "down"), if (o.isNull("target") || !o.has("target")) null else o.optInt("target"))
+        "tap_label" -> RelayAction.TapLabel(o.optString("label", ""))
         "back" -> RelayAction.Back
         "home" -> RelayAction.Home
-        "press_key" -> RelayAction.PressKey(o.getString("key"))
+        "press_key" -> RelayAction.PressKey(o.optString("key", "enter"))
         "describe_screen" -> RelayAction.DescribeScreen
-        "compose_message" -> RelayAction.ComposeMessage(o.getString("channel"), o.getString("to"), o.getString("text"))
+        "compose_message" -> RelayAction.ComposeMessage(o.optString("channel", "sms"), o.optString("to", ""), o.optString("text", ""))
         else -> RelayAction.Unknown(kind)
     }
 

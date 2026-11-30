@@ -54,57 +54,87 @@ class DeviceRecognizer(
     fun setPaused(value: Boolean) {
         if (paused == value) return
         paused = value
-        if (value) recognizer?.cancel() else if (active) main.postDelayed({ listen() }, 250)
+        if (value) {
+            try { recognizer?.cancel() } catch (_: Exception) {}
+        } else if (active) {
+            main.postDelayed({ listen() }, 400)
+        }
     }
 
     private fun listen() {
         if (!active || paused) return
-        val r = recognizer ?: create().also { recognizer = it }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false) // partial transcripts never authorize anything
+        try {
+            val r = recognizer ?: create().also { recognizer = it }
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false) // partial transcripts never authorize anything
+            }
+            r.startListening(intent)
+        } catch (e: Exception) {
+            android.util.Log.w("RelaySpeech", "listen() exception: ${e.message}")
+            try { recognizer?.destroy() } catch (_: Exception) {}
+            recognizer = null
+            if (active && !paused) main.postDelayed({ listen() }, 500)
         }
-        r.startListening(intent)
     }
 
     private fun create(): SpeechRecognizer {
-        val r = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
+        val r = SpeechRecognizer.createSpeechRecognizer(context)
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+            override fun onReadyForSpeech(params: Bundle?) {
+                android.util.Log.i("RelaySpeech", "onReadyForSpeech")
+                onLevel(0.2f)
+            }
+            override fun onBeginningOfSpeech() {
+                android.util.Log.i("RelaySpeech", "onBeginningOfSpeech")
+                onLevel(0.6f)
+            }
+            override fun onRmsChanged(rmsdB: Float) {
+                val lvl = ((rmsdB + 2f) / 12f).coerceIn(0.15f, 1f)
+                onLevel(lvl)
+            }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = onLevel(0f)
+            override fun onEndOfSpeech() = onLevel(0.1f)
             override fun onPartialResults(partialResults: Bundle?) = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
             override fun onResults(results: Bundle?) {
                 failures = 0
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                android.util.Log.i("RelaySpeech", "DeviceRecognizer onResults: '$text'")
                 // -1 / missing means the engine gives no score: treat as unsure (read-back before acting).
                 val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it >= 0f } ?: 0f
                 if (text.isNotBlank() && !paused) onHeard(text, confidence)
-                main.postDelayed({ listen() }, 100)
+                main.postDelayed({ listen() }, 150)
             }
 
             override fun onError(error: Int) {
+                android.util.Log.w("RelaySpeech", "DeviceRecognizer onError: $error, paused=$paused, active=$active, failures=$failures")
+                if (paused) return
                 when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> main.postDelayed({ listen() }, 100)
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                        failures = 0
+                        main.postDelayed({ listen() }, 150)
+                    }
+                    SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                        try { recognizer?.destroy() } catch (_: Exception) {}
+                        recognizer = null
+                        main.postDelayed({ listen() }, 350)
+                    }
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                         onProblem("Relay needs the microphone permission to listen.")
                         active = false
                     }
                     else -> {
                         failures++
-                        if (failures >= 5) {
+                        if (failures >= 15) {
                             onProblem("The phone's speech recognizer keeps failing (error $error). Listening is paused.")
                             active = false
                         } else {
-                            recognizer?.destroy()
+                            try { recognizer?.destroy() } catch (_: Exception) {}
                             recognizer = null
-                            main.postDelayed({ listen() }, 300L * failures)
+                            main.postDelayed({ listen() }, 400L * minOf(failures, 3))
                         }
                     }
                 }
